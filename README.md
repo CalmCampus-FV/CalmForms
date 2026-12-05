@@ -21,7 +21,7 @@ Architecture, privacy model and going live: **[FORMS.md](FORMS.md)**. Rules for 
 
 ## Where it runs
 
-- Forms: `https://form.calmcampus.app/f/<slug>` (this repo's Pages site plus the Worker). Old links on `https://cc.braunf.com/f/<slug>` keep working (CalmWeb's copies plus the same Worker).
+- Forms: `https://form.calmcampus.app/f/<slug>`. Vercel serves `docs/` (`vercel.json`); the Cloudflare Worker in front answers `/api/*` and fetches every other path from the Vercel deployment (`ORIGIN`). Old links on `https://cc.braunf.com/f/<slug>` keep working through the same Worker.
 - Admin: `https://admin.calmcampus.app`, with `https://ccadmin.braunf.com` as a fallback (both on the `calmweb-admin` Worker).
 
 ## Team

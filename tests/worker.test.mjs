@@ -131,3 +131,48 @@ test('form shell carries the form title and intro for link previews, escaped', a
   assert.match(html, /og:image" content="https:\/\/cc\.braunf\.com\/assets\/og-image\.png"/);
   assert.equal(res.headers.get('cache-control'), 'no-cache');
 });
+
+test('with ORIGIN set, /api/* stays in the Worker and every other path comes from ORIGIN', async () => {
+  const origin = { ...env, ORIGIN: 'https://calmforms.vercel.app' };
+  const seen = [];
+  globalThis.fetch = async (u) => {
+    const url = String(u.url || u); seen.push(url);
+    if (url.includes('/rpc/get_public_form')) return new Response(JSON.stringify(form), { status: 200 });
+    return new Response('<html><head><title>CalmCampus form</title></head><body></body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  const get = async (path) => { seen.length = 0; const res = await worker.fetch(new Request(`https://form.calmcampus.app${path}`), origin); return { res, seen: [...seen] }; };
+
+  // /api/*: answered by the Worker, which only talks to Supabase
+  const api = await get('/api/f/demo');
+  assert.equal((await api.res.json()).title, 'Demo');
+  assert.deepEqual(api.seen, ['https://x.supabase.co/rest/v1/rpc/get_public_form']);
+
+  // /f/<slug>: the shell is ORIGIN/f/index.html, with the link preview filled in for the request's own host
+  const shell = await get('/f/case-study');
+  assert.ok(shell.seen.includes('https://calmforms.vercel.app/f/index.html'));
+  assert.equal(shell.res.headers.get('x-robots-tag'), 'noindex');
+  assert.match(await shell.res.text(), /og:image" content="https:\/\/form\.calmcampus\.app\/assets\/og-image\.png"/);
+  assert.ok((await get('/f/case-study/')).seen.includes('https://calmforms.vercel.app/f/index.html'));
+
+  // the form's own files: from ORIGIN, always revalidated
+  for (const path of ['/forms/core.js', '/f/app.js', '/tokens.css']) {
+    const r = await get(path);
+    assert.deepEqual(r.seen, [`https://calmforms.vercel.app${path}`]);
+    assert.equal(r.res.headers.get('cache-control'), 'no-cache');
+  }
+  // everything else: passed through to ORIGIN, query string kept
+  for (const path of ['/', '/f/', '/f/index.html', '/assets/og-image.png', '/assets/fonts/x.woff2?v=2']) {
+    assert.deepEqual((await get(path)).seen, [`https://calmforms.vercel.app${path}`]);
+  }
+});
+
+test('with ORIGIN set, a path cannot point the Worker at another host', async () => {
+  const origin = { ...env, ORIGIN: 'https://calmforms.vercel.app' };
+  const seen = [];
+  globalThis.fetch = async (u) => { seen.push(new URL(String(u.url || u)).host); return new Response('x', { status: 404 }); };
+  for (const path of ['//evil.example/x', '/\\evil.example/x', '/%2F%2Fevil.example/x', '/forms//evil.example/a.js']) {
+    await worker.fetch(new Request(`https://form.calmcampus.app${path}`), origin);
+  }
+  assert.equal(seen.length, 4);
+  assert.ok(seen.length > 0 && seen.every((h) => h === 'calmforms.vercel.app'), seen.join(', '));
+});

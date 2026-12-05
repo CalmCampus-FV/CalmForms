@@ -4,12 +4,13 @@ The CalmCampus forms platform: public form pages, the ingest Worker, the databas
 
 ## Where it runs today (do not break)
 
-- Public forms: `https://cc.braunf.com/f/<slug>` (for example `/f/case-study`). The static files are CalmWeb's GitHub Pages copies of `docs/f/`, `docs/forms/` and `docs/tokens.css` from this repo; the Cloudflare Worker `calmweb-forms` (`worker/`) answers `cc.braunf.com/api/*`, `/f/*`, `/forms/*`, `/tokens.css`.
+- Public forms: `https://form.calmcampus.app/f/<slug>` (for example `/f/case-study`). Vercel builds and serves `docs/` from `main` at `https://calmforms.vercel.app` (`vercel.json`: the build runs `scripts/check-site.py`, so a failing check blocks the deploy). The Cloudflare Worker `calmweb-forms` (`worker/`) answers every path on `form.calmcampus.app`: `/api/*` itself, everything else fetched from `ORIGIN` (the Vercel address, `[vars]` in `worker/wrangler.toml`), with `/f/<slug>` served from `ORIGIN/f/index.html`.
+- Old links: `https://cc.braunf.com/f/<slug>` keeps working. The Worker answers `cc.braunf.com/api/*`, `/f/*`, `/forms/*`, `/tokens.css` the same way, from `ORIGIN`; other paths there (such as `/assets/`) are still the website's.
 - Admin: `https://ccadmin.braunf.com`, the Cloudflare static site `calmweb-admin` (`admin/wrangler.toml`), deployed with `bash scripts/deploy-admin.sh`.
 - Data: Supabase (EU). The Worker deploy, the admin deploy and Supabase settings are done by hand by Florian (they need Cloudflare and Supabase logins); CI never deploys them.
-- After changing `docs/f/` or `docs/forms/` here, run `bash scripts/sync-forms.sh` in CalmWeb and merge that PR; CalmWeb's Source sync workflow fails until the copies match. `docs/tokens.css` and `docs/assets/` are copies of CalmWeb's (the website owns them); on cc.braunf.com the website's versions are served.
+- After changing `docs/f/` or `docs/forms/` here, run `bash scripts/sync-forms.sh` in CalmWeb and merge that PR; CalmWeb's Source sync workflow fails until the copies match. `docs/tokens.css` and `docs/assets/` are copies of CalmWeb's (the website owns them).
 
-New addresses: forms at `form.calmcampus.app` (this repo's own Pages site with the custom domain, behind the same Worker; routes in `worker/wrangler.toml`) and the admin at `admin.calmcampus.app` (custom domain on `calmweb-admin`, alongside `ccadmin.braunf.com`). New share links use `form.calmcampus.app` (`publicOrigin` in `admin/config.js`). Old `cc.braunf.com/f/` links and `ccadmin.braunf.com` keep working. Details in `FORMS.md`, "Moving to form.calmcampus.app".
+Addresses: forms at `form.calmcampus.app` (Vercel behind the Worker; routes in `worker/wrangler.toml`) and the admin at `admin.calmcampus.app` (custom domain on `calmweb-admin`, alongside `ccadmin.braunf.com`). New share links use `form.calmcampus.app` (`publicOrigin` in `admin/config.js`). Old `cc.braunf.com/f/` links and `ccadmin.braunf.com` keep working. Details in `FORMS.md`, "Moving to form.calmcampus.app".
 
 ## Layout
 

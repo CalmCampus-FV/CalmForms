@@ -2,8 +2,9 @@ name = "calmweb-forms"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
 
-# Production routes (they only work on proxied DNS records). cc.braunf.com stays as the fallback for
-# form links already sent; form.calmcampus.app is the new address (static files from this repo's Pages).
+# Production routes (they only work on proxied DNS records). form.calmcampus.app/* sends every path through
+# the Worker, which fetches the static files from ORIGIN (Vercel). cc.braunf.com stays as the fallback for
+# form links already sent: its form paths go through the same Worker and ORIGIN.
 routes = [
   { pattern = "cc.braunf.com/api/*", zone_name = "braunf.com" },
   { pattern = "cc.braunf.com/f/*",   zone_name = "braunf.com" },
@@ -13,7 +14,11 @@ routes = [
   { pattern = "form.calmcampus.app/f/*",     zone_name = "calmcampus.app" },
   { pattern = "form.calmcampus.app/forms/*", zone_name = "calmcampus.app" },
   { pattern = "form.calmcampus.app/tokens.css", zone_name = "calmcampus.app" },
+  { pattern = "form.calmcampus.app/*",       zone_name = "calmcampus.app" },
 ]
+
+[vars]
+ORIGIN = "https://calmforms.vercel.app"   # the Vercel deployment of docs/ (vercel.json)
 
 [triggers]
 crons = ["17 * * * *"]   # hourly: retention purge + re-shuffle of anonymous tables

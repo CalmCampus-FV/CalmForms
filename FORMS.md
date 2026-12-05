@@ -5,7 +5,7 @@ A custom form builder and public form pages in the CalmCampus design system, run
 ## How it fits together
 
 ```
- respondent ──► cc.braunf.com/f/<slug>   static shell (GitHub Pages) served via the Worker route
+ respondent ──► cc.braunf.com/f/<slug>   static shell (Vercel) served via the Worker route
             ──► cc.braunf.com/api/*      Cloudflare Worker: validates, spam-checks, stores
                                               │  service key, server to server
                                               ▼
@@ -82,7 +82,7 @@ None of this is automated, because it creates accounts and changes DNS. Do these
 4. **Admin hosting.** `bash scripts/deploy-admin.sh` assembles the admin and deploys it as a small static Cloudflare site (`calmweb-admin`, config in `admin/wrangler.toml`), at its own address on workers.dev. The admin runs at `https://ccadmin.braunf.com` (added in the Cloudflare dashboard: the site → Domains → Add Domain). Names go one level under braunf.com because the free certificate covers `*.braunf.com` but not deeper names. *(DNS change: yours to make.)* Optionally put Cloudflare Access in front as a second lock. Re-run the script after changing anything under `admin/` or the shared form files.
 5. **Create the first form.** Sign in at ccadmin.braunf.com, New form, “Student stress & support: demand case study”, review the words, Settings → check the privacy notice, Publish. The link is `https://cc.braunf.com/f/case-study`.
 
-GitHub Pages settings and the `CNAME` file are untouched by all of this.
+The public files are now served by Vercel behind the Worker (see "Running it").
 
 ## Moving to form.calmcampus.app and admin.calmcampus.app
 
@@ -101,8 +101,8 @@ Old links: `cc.braunf.com/f/<slug>` keeps working through the existing Worker ro
 
 ## Running it
 
-- **Where things live.** Code: this repo (CalmCampus-FV/CalmForms); CalmWeb serves frozen copies of `docs/f/`, `docs/forms/` and `docs/tokens.css` until the cutover. Supabase project in Frankfurt (data). Cloudflare Worker `calmweb-forms` on `cc.braunf.com/api/*`, `/f/*`, `/forms/*`, `/tokens.css`. Cloudflare static site `calmweb-admin` at `ccadmin.braunf.com`. The public form files come from GitHub Pages (`main`, `/docs`).
-- **Shipping a change.** Public form files: merge to `main` (GitHub Pages publishes). Admin or shared form files: `bash scripts/deploy-admin.sh`. Worker: `cd worker && npx wrangler deploy`. Database changes: add a new migration file, never edit one that has already run.
+- **Where things live.** Code: this repo (CalmCampus-FV/CalmForms); CalmWeb serves frozen copies of `docs/f/`, `docs/forms/` and `docs/tokens.css` until the cutover. Supabase project in Frankfurt (data). Cloudflare Worker `calmweb-forms` on `form.calmcampus.app/*` and `cc.braunf.com/api/*`, `/f/*`, `/forms/*`, `/tokens.css`: it answers `/api/*` and fetches every other path from `ORIGIN` (`https://calmforms.vercel.app`, set in `worker/wrangler.toml`). Cloudflare static site `calmweb-admin` at `admin.calmcampus.app` and `ccadmin.braunf.com`. The public form files are built and served by Vercel from `main` (`docs/`, `vercel.json`).
+- **Shipping a change.** Public form files: merge to `main` (Vercel deploys; a failing `scripts/check-site.py` stops the deploy). Admin or shared form files: `bash scripts/deploy-admin.sh`. Worker: `cd worker && npx wrangler deploy`. Database changes: add a new migration file, never edit one that has already run.
 - **Settings only apply when you publish.** The response limit, the dates and the privacy-notice wording are part of a form's published version.
 - **Dates.** Leave Opens and Closes empty unless you mean them; the admin refuses to publish a closing time in the past.
 - **Cloudflare cache.** Set the zone's Browser Cache TTL to “Respect Existing Headers”, otherwise browsers may keep the form's files for 4 hours after an update.

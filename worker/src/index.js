@@ -1,4 +1,6 @@
-// CalmCampus forms ingest Worker (cc.braunf.com/api/* and /f/*; source: CalmCampus-FV/CalmForms).
+// CalmCampus forms Worker (form.calmcampus.app/*, and cc.braunf.com/api/*, /f/*, /forms/*, /tokens.css for old
+// links; source: CalmCampus-FV/CalmForms). It answers /api/* itself and fetches every other path from ORIGIN
+// (the Vercel deployment of docs/, https://calmforms.vercel.app).
 //
 // Why this exists: respondents must never call Supabase directly, because Supabase's API logs
 // would record their IP. They call this Worker, and the Worker talks to Supabase with the
@@ -159,11 +161,12 @@ export default {
       // Deliberately no logging of requests; only a generic failure goes back.
       return json({ error: e.status ? e.message : 'server error' }, e.status || 500);
     }
-    // /f/<slug> serves the static form shell; everything else passes through to the site.
-    const target = env.ORIGIN ? new URL(url.pathname + url.search, env.ORIGIN) : null;
-    // GitHub Pages lets browsers keep files for hours, which would leave visitors on an old form after an
-    // update. The form's own files are therefore always revalidated (a cheap 304), and the edge keeps them
-    // for a minute only.
+    // /f/<slug> serves the static form shell; everything else passes through to ORIGIN. The path is set on
+    // the ORIGIN URL rather than resolved against it, so a path such as //other.host/x cannot leave ORIGIN.
+    let target = null;
+    if (env.ORIGIN) { target = new URL(env.ORIGIN); target.pathname = url.pathname; target.search = url.search; }
+    // Visitors must never be left on an old form after an update, so the form's own files are always
+    // revalidated (a cheap 304), and the edge keeps them for a minute only.
     const fresh = (res) => { const out = new Response(res.body, res); out.headers.set('cache-control', 'no-cache'); return out; };
     if (/^\/f\/[a-z0-9]+(-[a-z0-9]+)*\/?$/.test(url.pathname)) {
       const shell = target ? new URL('/f/index.html', target) : new URL('/f/index.html', url);
