@@ -176,3 +176,20 @@ test('with ORIGIN set, a path cannot point the Worker at another host', async ()
   assert.equal(seen.length, 4);
   assert.ok(seen.length > 0 && seen.every((h) => h === 'calmforms.vercel.app'), seen.join(', '));
 });
+
+test('with ORIGIN set, pass-through requests carry no identifying headers', async () => {
+  const origin = { ...env, ORIGIN: 'https://calmforms.vercel.app' };
+  let sent;
+  globalThis.fetch = async (u, init) => { sent = new Headers(init?.headers); return new Response('x', { status: 200 }); };
+  const identifying = {
+    'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '203.0.113.9', 'x-real-ip': '203.0.113.9', 'true-client-ip': '203.0.113.9',
+    'cf-ipcountry': 'BE', 'forwarded': 'for=203.0.113.9', 'user-agent': 'UA-secret', cookie: 'id=1', referer: 'https://elsewhere.example/', 'accept-language': 'fr-BE',
+  };
+  const kept = { accept: 'image/png', 'accept-encoding': 'br', 'if-none-match': '"abc"', range: 'bytes=0-9' };
+  for (const path of ['/', '/assets/og-image.png', '/f/index.html']) {
+    sent = null;
+    await worker.fetch(new Request(`https://form.calmcampus.app${path}`, { headers: { ...identifying, ...kept } }), origin);
+    for (const k of Object.keys(identifying)) assert.equal(sent.get(k), null, `${path}: ${k} must not reach ORIGIN`);
+    for (const [k, v] of Object.entries(kept)) assert.equal(sent.get(k), v, `${path}: ${k} is kept`);
+  }
+});

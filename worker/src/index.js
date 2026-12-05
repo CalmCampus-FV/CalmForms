@@ -137,6 +137,8 @@ export async function handleApi(request, env, url) {
   return json({ error: 'not found' }, 404);
 }
 
+const PASS_HEADERS = ['accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range', 'content-type'];
+
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Link previews (LinkedIn, chat apps) read the HTML without running scripts, so the form's real title and
@@ -177,7 +179,13 @@ export default {
     if (request.method === 'GET' && /^\/(forms\/|f\/[^/]+\.(js|css)$|tokens\.css$)/.test(url.pathname)) {
       return fresh(await fetch(target ? target.toString() : request, { cf: { cacheTtl: 60, cacheEverything: true } }));
     }
-    return target ? fetch(target.toString(), request) : fetch(request);
+    if (!target) return fetch(request);
+    // Only the headers a static file needs (content negotiation, conditional and range requests) go on to
+    // ORIGIN: never the visitor's IP headers, user agent, cookies or referrer.
+    const headers = new Headers();
+    for (const k of PASS_HEADERS) { const v = request.headers.get(k); if (v !== null) headers.set(k, v); }
+    const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body;
+    return fetch(target.toString(), { method: request.method, headers, body, redirect: 'manual' });
   },
 
   // Hourly: delete identified responses past their retention date, and re-shuffle the anonymous
