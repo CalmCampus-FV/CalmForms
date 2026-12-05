@@ -1,4 +1,6 @@
-// CalmCampus forms ingest Worker (cc.braunf.com/api/* and /f/*; source: CalmCampus-FV/CalmForms).
+// CalmCampus forms Worker (form.calmcampus.app/*, and cc.braunf.com/api/*, /f/*, /forms/*, /tokens.css for old
+// links; source: CalmCampus-FV/CalmForms). It answers /api/* itself and fetches every other path from ORIGIN
+// (the Vercel deployment of docs/, https://calmforms.vercel.app).
 //
 // Why this exists: respondents must never call Supabase directly, because Supabase's API logs
 // would record their IP. They call this Worker, and the Worker talks to Supabase with the
@@ -135,6 +137,8 @@ export async function handleApi(request, env, url) {
   return json({ error: 'not found' }, 404);
 }
 
+const PASS_HEADERS = ['accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range', 'content-type'];
+
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Link previews (LinkedIn, chat apps) read the HTML without running scripts, so the form's real title and
@@ -159,11 +163,12 @@ export default {
       // Deliberately no logging of requests; only a generic failure goes back.
       return json({ error: e.status ? e.message : 'server error' }, e.status || 500);
     }
-    // /f/<slug> serves the static form shell; everything else passes through to the site.
-    const target = env.ORIGIN ? new URL(url.pathname + url.search, env.ORIGIN) : null;
-    // GitHub Pages lets browsers keep files for hours, which would leave visitors on an old form after an
-    // update. The form's own files are therefore always revalidated (a cheap 304), and the edge keeps them
-    // for a minute only.
+    // /f/<slug> serves the static form shell; everything else passes through to ORIGIN. The path is set on
+    // the ORIGIN URL rather than resolved against it, so a path such as //other.host/x cannot leave ORIGIN.
+    let target = null;
+    if (env.ORIGIN) { target = new URL(env.ORIGIN); target.pathname = url.pathname; target.search = url.search; }
+    // Visitors must never be left on an old form after an update, so the form's own files are always
+    // revalidated (a cheap 304), and the edge keeps them for a minute only.
     const fresh = (res) => { const out = new Response(res.body, res); out.headers.set('cache-control', 'no-cache'); return out; };
     if (/^\/f\/[a-z0-9]+(-[a-z0-9]+)*\/?$/.test(url.pathname)) {
       const shell = target ? new URL('/f/index.html', target) : new URL('/f/index.html', url);
@@ -174,7 +179,13 @@ export default {
     if (request.method === 'GET' && /^\/(forms\/|f\/[^/]+\.(js|css)$|tokens\.css$)/.test(url.pathname)) {
       return fresh(await fetch(target ? target.toString() : request, { cf: { cacheTtl: 60, cacheEverything: true } }));
     }
-    return target ? fetch(target.toString(), request) : fetch(request);
+    if (!target) return fetch(request);
+    // Only the headers a static file needs (content negotiation, conditional and range requests) go on to
+    // ORIGIN: never the visitor's IP headers, user agent, cookies or referrer.
+    const headers = new Headers();
+    for (const k of PASS_HEADERS) { const v = request.headers.get(k); if (v !== null) headers.set(k, v); }
+    const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body;
+    return fetch(target.toString(), { method: request.method, headers, body, redirect: 'manual' });
   },
 
   // Hourly: delete identified responses past their retention date, and re-shuffle the anonymous
