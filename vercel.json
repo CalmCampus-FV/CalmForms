@@ -5,7 +5,7 @@
   "buildCommand": "python3 scripts/check-site.py",
   "outputDirectory": "docs",
   "trailingSlash": true,
-  "cleanUrls": true,
+  "cleanUrls": false,
   "headers": [
     {
       "source": "/",
