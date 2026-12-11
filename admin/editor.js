@@ -248,7 +248,7 @@ export async function mountEditor(app, id, tab, { shell }) {
       fld('Who sees the answers', text(s, 'who', { area: true, ph: 'The CalmCampus team…' })),
       anon ? fld('How long it’s kept', text(s, 'retention_text', { area: true, ph: 'Until this study ends…' }))
            : h('div', {}, fld('Retention (days)', num('retention_days', '90'), 'Identified answers are deleted automatically after this.'), fld('Purpose', text(s, 'purpose', { area: true })), fld('Consent wording', text(s, 'consent', { area: true }), 'The checkbox respondents tick. Leave empty for the default.')),
-      fld('Contact address in the notice', text(s, 'contact_email', { ph: 'contact@calm.braunf.com' })),
+      fld('Contact address in the notice', text(s, 'contact_email', { ph: 'contact@calmcampus.app' })),
       noticePreview(),
       anon && h('div', {}, h('h2', { text: 'Follow-up contact' }),
         check('Offer an optional email box after the form', !!s.follow_up?.enabled, (v) => { s.follow_up = { ...(s.follow_up || {}), enabled: v }; touch(); render(); }, 'Stored separately from the answers, with no link between them. The form says so.'),
