@@ -1,6 +1,6 @@
 # CalmForms
 
-The CalmCampus forms platform: public form pages, the ingest Worker, the database and the private admin. Moved here from CalmWeb with its history. The website is [CalmCampus-FV/CalmWeb](https://github.com/CalmCampus-FV/CalmWeb); university demos [CalmUni](https://github.com/CalmCampus-FV/CalmUni), company demos [CalmBiz](https://github.com/CalmCampus-FV/CalmBiz), the iOS app [CalmApp](https://github.com/CalmCampus-FV/CalmApp), the research and design archive [CalmCampus](https://github.com/CalmCampus-FV/CalmCampus). Architecture, privacy model and go-live steps: `FORMS.md`.
+The CalmCampus forms platform: public form pages, the ingest Worker, the database and the private admin. Moved here from CalmWeb with its history. The website is [CalmCampus-FV/CalmWeb](https://github.com/CalmCampus-FV/CalmWeb); university demos [CalmUni](https://github.com/CalmCampus-FV/CalmUni), company demos [CalmBiz](https://github.com/CalmCampus-FV/CalmBiz), the iOS app [CalmApp](https://github.com/CalmCampus-FV/CalmApp), the research and design archive [CalmApp/archive](https://github.com/CalmCampus-FV/CalmApp/tree/main/archive). Architecture, privacy model and go-live steps: `FORMS.md`.
 
 ## Where it runs today (do not break)
 
