@@ -15,6 +15,9 @@ import { loadVercel, vercelHeaders, loadAdmin, adminHeaders } from './static-hea
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.argv[2] || process.env.PORT || 3400);
+// Loopback only by default, so the dev server is not reachable from the network. Set HOST to widen it deliberately.
+const HOST = process.env.HOST || '127.0.0.1';
+const MAX_BODY = 1_048_576;   // bytes accepted per request; the largest legitimate body (an admin form save) is far smaller
 const fake = createFake();
 const env = { SUPABASE_URL: `http://localhost:${port}/supabase`, SUPABASE_SERVICE_KEY: DEV_SERVICE_KEY, CHALLENGE_SECRET: 'dev-only-secret', MIN_FILL_MS: process.env.MIN_FILL_MS ?? '1500' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.pdf': 'application/pdf', '.csv': 'text/csv' };
@@ -38,8 +41,17 @@ function staticHeaders(pathname) {
   return h;
 }
 
-function serveFile(res, file, pathname) {
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
+// True when `file` resolves (symlinks included) to a location inside `base`.
+function isInside(base, file) {
+  try {
+    const rel = path.relative(fs.realpathSync(base), fs.realpathSync(file));
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+
+// Only files inside `base` (docs/ or admin/) are served, never anything else under the repository root.
+function serveFile(res, base, file, pathname) {
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory() || !isInside(base, file)) return false;
   res.writeHead(200, { ...staticHeaders(pathname), 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res); return true;
 }
@@ -49,16 +61,38 @@ function fail(res, status, message) {
   if (!res.writableEnded) res.end(message);
 }
 
+// Refuses an oversized request before anything is buffered. The Worker applies its own, smaller limit later
+// (100 KB), but only after the body has been read here, so the cap has to be enforced at ingress.
+function tooLarge(req, res) {
+  if (res.headersSent) return;
+  res.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
+  res.end('too large', () => req.destroy());
+}
+
 async function handle(req, res) {
   let url, p;
   try {
     url = new URL(req.url, `http://localhost:${port}`);
-    p = decodeURIComponent(url.pathname); // throws URIError on malformed percent escapes such as /%FF
+    p = decodeURIComponent(url.pathname);
   } catch {
     req.resume();
     return fail(res, 400, 'bad request');
   }
-  const chunks = []; for await (const c of req) chunks.push(c);
+  // Reject malformed encodings, NUL bytes, backslashes and any dot-segment after decoding (e.g. %2e%2e%2f).
+  if (p.includes('\0') || p.includes('\\') || p.split('/').some((s) => s === '..')) {
+    req.resume();
+    return fail(res, 400, 'bad request');
+  }
+  const declared = req.headers['content-length'];
+  if (declared !== undefined && !(Number(declared) <= MAX_BODY)) return tooLarge(req, res);
+  const chunks = []; let size = 0;
+  try {
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_BODY) { chunks.length = 0; return tooLarge(req, res); }   // chunked or understated bodies
+      chunks.push(c);
+    }
+  } catch { return; }                                                          // client aborted mid-body
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
   let out;
@@ -68,9 +102,10 @@ async function handle(req, res) {
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
   if (p.endsWith('/')) p += 'index.html';
-  const candidates = p.startsWith('/admin/') ? [path.join(root, p.replace(/^\/admin\//, 'admin/'))] : [];
-  candidates.push(path.join(root, 'docs', p));
-  if (candidates.some((f) => serveFile(res, f, url.pathname))) return;
+  const docsDir = path.join(root, 'docs'), adminDir = path.join(root, 'admin');
+  const candidates = p.startsWith('/admin/') ? [[adminDir, path.join(root, p.replace(/^\/admin\//, 'admin/'))]] : [];
+  candidates.push([docsDir, path.join(docsDir, p)]);
+  if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
 }
 
@@ -80,4 +115,4 @@ http.createServer((req, res) => {
     console.error('request failed:', err);
     fail(res, 500, 'internal error');
   });
-}).listen(port, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
+}).listen(port, HOST, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));

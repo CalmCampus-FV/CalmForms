@@ -15,11 +15,7 @@ on:
         required: true
         type: string
 
-permissions:
-  deployments: write
-  statuses: read
-  checks: read
-  contents: read
+permissions: {}
 
 # One run at a time, so two runs cannot both create a deployment for the same sha.
 concurrency:
@@ -32,6 +28,11 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.context == 'Vercel' && github.event.state == 'success')
     runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+      statuses: read
+      checks: read
+      contents: read
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:

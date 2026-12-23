@@ -9,11 +9,13 @@ import { mountEditor } from './editor.js';
 const app = document.getElementById('app');
 const LOGO = '/assets/brand/first-sprout-horizontal-color.svg';
 let cleanup = null;
+// Navigation generation: bumped by every route() and by sign-out, so a pending load can tell it is stale.
+let gen = 0;
 
 function shell(crumb, ...right) {
   return h('header', { class: 'bar' }, h('a', { href: '#/', 'aria-label': 'All forms' }, h('picture', {}, h('source', { media: '(prefers-color-scheme: dark)', srcset: '/assets/brand/first-sprout-horizontal-reversed.svg' }), h('img', { src: LOGO, alt: 'CalmCampus' }))),
     h('div', { class: 'grow crumb', text: crumb }), ...right,
-    h('button', { class: 'btn ghost sm', onClick: safe(async () => { if (cleanup) { const c = cleanup; cleanup = null; await c(); } await auth.signOut(); await route(); }), text: 'Sign out' }));
+    h('button', { class: 'btn ghost sm', onClick: safe(async () => { gen++; if (cleanup) { const c = cleanup; cleanup = null; await c(); } await auth.signOut(); await route(); }), text: 'Sign out' }));
 }
 
 // ── Login: Supabase email + password (or an emailed link); RLS decides if you are an admin ──
@@ -41,10 +43,14 @@ function login() {
 // ── Forms list ────────────────────────────────────────────────────────────────────────
 async function list() {
   app.replaceChildren(shell('Forms', h('button', { class: 'btn sm', onClick: safe(newForm), text: 'New form' })), h('main', { class: 'page' }, h('h1', { text: 'Your forms' }), h('p', { class: 'sub', text: 'Loading…' })));
+  const my = gen;
+  const stale = () => my !== gen || !auth.signedIn;
   let forms;
-  try { forms = await db.listForms(); } catch (e) { return fail(e); }
-  if (!(await auth.isAdmin())) return app.replaceChildren(shell('Forms'), h('main', { class: 'page' }, h('h1', { text: 'Not an admin' }), h('p', { class: 'sub', text: `${auth.email} is signed in but isn’t on the admin list. Add the user id to the admins table in Supabase (see README).` })));
+  try { forms = await db.listForms(); } catch (e) { return stale() ? undefined : fail(e); }
+  if (stale()) return;
+  if (!(await auth.isAdmin())) return stale() ? undefined : app.replaceChildren(shell('Forms'), h('main', { class: 'page' }, h('h1', { text: 'Not an admin' }), h('p', { class: 'sub', text: `${auth.email} is signed in but isn’t on the admin list. Add the user id to the admins table in Supabase (see README).` })));
   const counts = await db.counts(forms.map((f) => f.id)).catch(() => ({}));
+  if (stale()) return;
   const body = forms.length ? h('div', { class: 'cards' }, forms.map((f) => card(f, counts[f.id] ?? 0)))
     : h('div', { class: 'empty' }, h('p', { text: 'No forms yet.' }), h('p', {}, h('button', { class: 'btn', onClick: safe(newForm), text: 'Create your first form' })));
   app.replaceChildren(shell('Forms', h('button', { class: 'btn sm', onClick: safe(newForm), text: 'New form' })),
@@ -97,14 +103,21 @@ function fail(e) { app.replaceChildren(shell('Forms'), h('main', { class: 'page'
 
 // ── Router ────────────────────────────────────────────────────────────────────────────
 async function route() {
+  const my = ++gen;
+  const current = () => my === gen && auth.signedIn;
   await auth.consumeHash();
+  if (my !== gen) return;
   if (cleanup) { cleanup(); cleanup = null; }
   if (!auth.signedIn) { if (location.hash !== '#/login') history.replaceState(null, '', '#/login'); return login(); }
   const m = location.hash.match(/^#\/f\/([0-9a-f-]{36})(?:\/(\w+))?/);
   try {
-    if (m) cleanup = await mountEditor(app, m[1], m[2] || 'build', { shell });
-    else await list();
-  } catch (e) { fail(e); }
+    if (m) {
+      const c = await mountEditor(app, m[1], m[2] || 'build', { shell, isCurrent: current });
+      // A newer navigation or a sign-out happened while the editor was loading: discard this mount.
+      if (!current()) { await c(); return; }
+      cleanup = c;
+    } else await list();
+  } catch (e) { if (current()) fail(e); }
 }
 const go = safe(route);
 window.addEventListener('hashchange', go);
