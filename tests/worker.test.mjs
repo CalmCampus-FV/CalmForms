@@ -433,3 +433,30 @@ test("ORIGIN's Access-Control-Allow-Origin, X-Powered-By and Server never reach 
   assert.equal(r.headers.get('location'), '/f/');
   assert.equal(r.headers.get('access-control-allow-origin'), null);
 });
+
+test('follow-up email: valid accepted, over 320 characters refused, long input never slows the check', async () => {
+  const calls = mockSupabase();
+  const send = async (contact) => worker.fetch(post('/api/f/demo/follow-up', { contact, ...(await pow()) }), env);
+  const ok = await send('student@kuleuven.be');
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls.map((c) => c.args.p_contact), ['student@kuleuven.be']);
+
+  const long = 'a'.repeat(311) + '@uni.be.eu'; // 321 characters, otherwise well-formed
+  assert.equal(long.length, 321);
+  const r1 = await send(long);
+  assert.equal(r1.status, 400);
+  assert.deepEqual(await r1.json(), { error: 'invalid' });
+  assert.equal((await send('a'.repeat(308) + '@uni.be.eu')).status, 200, '318 characters is still fine');
+
+  // inputs that make a backtracking email regex work hard: refused at once, by length or by the regex
+  for (const contact of ['a@' + '.'.repeat(400), '.'.repeat(90_000), 'a@' + 'b.'.repeat(45_000), 'a@b' + '.b'.repeat(159), '', '   ', 42]) {
+    const req = post('/api/f/demo/follow-up', { contact, ...(await pow()) }); // proof-of-work solved outside the timing
+    const t0 = performance.now();
+    const res = await worker.fetch(req, env);
+    const ms = performance.now() - t0;
+    assert.equal(res.status, 400, String(contact).slice(0, 20));
+    assert.deepEqual(await res.json(), { error: 'invalid' });
+    assert.ok(ms < 250, `took ${ms} ms`);
+  }
+  assert.equal(calls.filter((c) => c.fn === 'submit_follow_up').length, 2);
+});

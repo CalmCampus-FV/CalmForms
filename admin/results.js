@@ -2,7 +2,7 @@
 // Groups smaller than MIN_GROUP are never shown in a breakdown or filter.
 import { db } from './store.js';
 import { config } from './config.js';
-import { h, toast, confirmBox, download, fmtDate } from './ui.js';
+import { h, toast, confirmBox, download, fmtDate, safe } from './ui.js';
 import { summarize, toCsv, shuffled, isQuestion, hasOptions, MIN_GROUP, TYPES } from '/forms/core.js';
 
 export async function mountResults(root, form, id) {
@@ -51,11 +51,11 @@ export async function mountResults(root, form, id) {
     const exports = h('div', { class: 'row' },
       h('button', { class: 'btn sm', onClick: () => download(`${form.slug}-responses.csv`, toCsv(doc, exportRows, identified ? ['name', 'email'] : []), 'text/csv'), text: 'Download CSV' }),
       h('button', { class: 'btn sm ghost', onClick: () => download(`${form.slug}-responses.json`, JSON.stringify({ form: form.slug, privacy_mode: form.privacy_mode, exported: new Date().toISOString().slice(0, 10), questions: qs.map((b) => ({ id: b.id, label: b.label, type: b.type, options: b.options })), responses: shuffled(scope).map((r) => ({ week: r.week, answers: r.answers, ...(identified ? { contact: r.contact } : {}) })) }, null, 2), 'application/json'), text: 'Download JSON' }),
-      h('button', { class: 'btn sm ghost danger', disabled: !all.length, onClick: async () => {
+      h('button', { class: 'btn sm ghost danger', disabled: !all.length, onClick: safe(async () => {
         if (!(await confirmBox('Delete all responses?', `This permanently deletes ${all.length} response(s) for “${form.title}”. Export first if you need them.`, 'Delete all'))) return;
         if (identified) await Promise.all(all.map((r) => db.deleteIdentified(r.id))); else await db.deleteResponses(id);
-        toast('Deleted'); mountResults(root, form, id);
-      }, text: 'Delete all' }));
+        toast('Deleted'); await mountResults(root, form, id);
+      }), text: 'Delete all' }));
 
     const sums = hide ? [] : summarize(doc, filtered.map((r) => r.answers));
     const chart = (s) => h('article', { class: 'q-sum' }, h('h3', { text: s.label }),
@@ -68,7 +68,7 @@ export async function mountResults(root, form, id) {
     const table = hide ? h('p', { class: 'note', text: `Fewer than ${MIN_GROUP} responses match this filter, so they’re hidden. That protects respondents from being picked out.` })
       : h('div', {}, h('div', { class: 'tablewrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', { text: 'Week' }), identified && h('th', { text: 'Contact' }), qs.map((b) => h('th', { text: b.label.slice(0, 40) })), h('th', { 'aria-label': 'Actions' }))),
         h('tbody', {}, shown.map((r) => h('tr', {}, h('td', { text: r.week }), identified && h('td', { text: [r.contact?.name, r.contact?.email].filter(Boolean).join(' · ') }), qs.map((b) => h('td', { text: cell(b, r.answers[b.id]).slice(0, 200) })),
-          h('td', {}, h('button', { class: 'btn sm ghost danger', onClick: async () => { if (await confirmBox('Delete this response?', 'It can’t be undone.')) { await (identified ? db.deleteIdentified(r.id) : db.deleteResponse(r.id)); toast('Deleted'); mountResults(root, form, id); } }, text: 'Delete' }))))))),
+          h('td', {}, h('button', { class: 'btn sm ghost danger', onClick: safe(async () => { if (await confirmBox('Delete this response?', 'It can’t be undone.')) { await (identified ? db.deleteIdentified(r.id) : db.deleteResponse(r.id)); toast('Deleted'); await mountResults(root, form, id); } }), text: 'Delete' }))))))),
         filtered.length > st.limit && h('p', { class: 'hint' }, `Showing ${st.limit} of ${filtered.length}. `, h('button', { class: 'btn sm ghost', onClick: () => { st.limit += 200; draw(); }, text: 'Show more' })));
 
     const kids = [
@@ -79,7 +79,7 @@ export async function mountResults(root, form, id) {
       h('div', { class: 'q-sum' }, doc.pages.map((p, i) => { const n = rv(p.id); const base = Math.max(rv(first), 1); return h('div', { class: 'bar-row' }, h('span', { text: `${i + 1}. ${p.title || 'Page ' + (i + 1)}` }), h('div', { class: 'track', 'aria-hidden': 'true' }, h('div', { class: 'fill', 'data-w': Math.min(100, Math.round((n / base) * 100)) })), h('span', { class: 'v', text: `${n}` })); }),
         h('div', { class: 'bar-row' }, h('span', { text: 'Sent' }), h('div', { class: 'track', 'aria-hidden': 'true' }, h('div', { class: 'fill', 'data-w': Math.min(100, Math.round((scope.length / Math.max(rv(first), 1)) * 100)) })), h('span', { class: 'v', text: String(scope.length) })),
         h('p', { class: 'hint', text: 'Plain counters per page. Nothing ties them to a person or to an answer.' })),
-      Object.keys(weeks).length > 1 && h('div', {}, h('h2', { text: 'Responses by week' }), h('div', { class: 'q-sum' }, Object.entries(weeks).sort().map(([w, n]) => h('div', { class: 'bar-row' }, h('span', { text: 'Week of ' + w }), h('div', { class: 'track', 'aria-hidden': 'true' }, h('div', { class: 'fill', 'data-w': Math.round((n / Math.max(...Object.values(weeks))) * 100) })), h('span', { class: 'v', text: String(n) }))))),
+      Object.keys(weeks).length > 1 && h('div', {}, h('h2', { text: 'Responses by week' }), h('div', { class: 'q-sum' }, Object.entries(weeks).sort(([a], [b]) => a.localeCompare(b)).map(([w, n]) => h('div', { class: 'bar-row' }, h('span', { text: 'Week of ' + w }), h('div', { class: 'track', 'aria-hidden': 'true' }, h('div', { class: 'fill', 'data-w': Math.round((n / Math.max(...Object.values(weeks))) * 100) })), h('span', { class: 'v', text: String(n) }))))),
       h('h2', { text: 'Answers by question' }),
       h('div', { class: 'filters' }, search, fqSel, negSel, fvSel), filtering && !hide && h('p', { class: 'note', text: `${filtered.length} responses match.` }),
       hide ? table : sums.map(chart),
@@ -89,7 +89,7 @@ export async function mountResults(root, form, id) {
       !identified && followUps.length > 0 && h('details', {}, h('summary', { text: `Follow-up emails (${followUps.length}), kept apart from the answers` }),
         h('p', { class: 'hint', text: 'These carry only the week. Nothing connects them to a response.' }),
         h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onClick: () => download(`${form.slug}-follow-ups.csv`, 'email\r\n' + shuffled(followUps).map((f) => f.contact).join('\r\n') + '\r\n', 'text/csv'), text: 'Download emails' })),
-        h('div', { class: 'texts' }, shuffled(followUps).map((f) => h('p', {}, f.contact, ' ', h('button', { class: 'btn sm ghost danger', onClick: async () => { await db.deleteFollowUp(f.id); mountResults(root, form, id); }, text: 'Remove' })))))];
+        h('div', { class: 'texts' }, shuffled(followUps).map((f) => h('p', {}, f.contact, ' ', h('button', { class: 'btn sm ghost danger', onClick: safe(async () => { await db.deleteFollowUp(f.id); await mountResults(root, form, id); }), text: 'Remove' })))))];
     root.replaceChildren(...kids.flat(Infinity).filter(Boolean));
     // widths are set through CSSOM (the admin CSP forbids inline style attributes)
     root.querySelectorAll('.fill[data-w]').forEach((el) => { el.style.width = el.dataset.w + '%'; });

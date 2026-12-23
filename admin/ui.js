@@ -8,6 +8,16 @@ export function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2400);
 }
 
+// Wraps an async click, submit or route handler so a failure (a Supabase call that fails, the network
+// gone) shows up in the toast instead of disappearing as an unhandled rejection. The handler starts at
+// once, so e.preventDefault() in it still runs in time; on success nothing changes.
+const errorText = (e) => (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)
+  ? 'Couldn’t reach the server. Check your connection and try again.'
+  : e?.message || 'Something went wrong. Please try again.');
+export const safe = (fn) => (...args) => {
+  (async () => fn(...args))().catch((e) => toast(errorText(e)));
+};
+
 // Modal built on <dialog>: focus trap and Escape come for free.
 export function modal(title, body, buttons) {
   return new Promise((resolve) => {

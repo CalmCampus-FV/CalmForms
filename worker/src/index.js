@@ -110,6 +110,7 @@ const ORIGINS = new Set(['https://form.calmcampus.app', 'https://cc.braunf.com']
 const originOk = (request, url) => { const o = request.headers.get('origin'); return o === null || ORIGINS.has(o) || o === url.origin; };
 
 const PAGE_ID = /^[a-z0-9_-]{1,64}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 const cleanText = (v, max) => (typeof v === 'string' ? v.replace(CONTROL, '').trim().slice(0, max) : '');
 
@@ -166,7 +167,8 @@ export async function handleApi(request, env, url) {
 
     if (action === 'follow-up') {
       const c = typeof body.contact === 'string' ? body.contact.trim() : '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c) || c.length > 320) return json({ error: 'invalid' }, 400);
+      // Length first, so no long public input ever reaches the regex.
+      if (!c || c.length > 320 || !EMAIL.test(c)) return json({ error: 'invalid' }, 400);
       return json({ ok: await rpc(env, 'submit_follow_up', { p_slug: slug, p_contact: c }) });
     }
 

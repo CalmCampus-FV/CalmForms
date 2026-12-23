@@ -1,7 +1,7 @@
 // The form editor: block outline, inspector (with show-if logic), settings, sharing, live preview.
 // State lives in `form`; every change goes through touch(), which autosaves and refreshes the preview.
 import { db, validSlug, slugify } from './store.js';
-import { h, toast, modal, copy, debounce, confirmBox } from './ui.js';
+import { h, toast, modal, copy, debounce, confirmBox, safe } from './ui.js';
 import { TYPES, newBlock, newId, isQuestion, hasOptions, isScale, scaleOf, validateDoc } from '/forms/core.js';
 import { mountForm, notice } from '/forms/render.js';
 import { mountResults } from './results.js';
@@ -22,7 +22,7 @@ export async function mountEditor(app, id, tab, { shell }) {
   const dead = { v: false };
 
   const stateLine = h('span', { class: 'stateline', 'aria-live': 'polite', text: 'Saved' });
-  const publishBtn = h('button', { class: 'btn sm', onClick: publish });
+  const publishBtn = h('button', { class: 'btn sm', onClick: safe(publish) });
   const snapshot = () => JSON.stringify({ d: form.draft, s: form.settings, m: form.privacy_mode });
   const pubSnapshot = () => published ? JSON.stringify({ d: published.doc, s: published.settings, m: published.privacy_mode }) : null;
   const dirty = () => !published || snapshot() !== pubSnapshot();
@@ -110,10 +110,10 @@ export async function mountEditor(app, id, tab, { shell }) {
       const p = pages().find((x) => x.id === sel.id); if (!p) { inspector.replaceChildren(h('p', { text: 'Nothing selected.' })); return; }
       inspector.replaceChildren(h('h2', { text: 'Page' }),
         fld('Page title', text(p, 'title', { ph: 'Shown above the questions' }), 'Used as the heading in page view.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn ghost sm danger', disabled: pages().length === 1, onClick: async () => {
+        h('div', { class: 'row' }, h('button', { class: 'btn ghost sm danger', disabled: pages().length === 1, onClick: safe(async () => {
           if (!(await confirmBox('Delete this page?', `It has ${p.blocks.length} block(s), which will be removed.`))) return;
           form.draft.pages = pages().filter((x) => x !== p); sel.kind = 'block'; sel.id = allBlocks()[0]?.id; touch(); drawBuild();
-        }, text: 'Delete page' })));
+        }), text: 'Delete page' })));
       return;
     }
     const f = findBlock(sel.id);
@@ -143,7 +143,7 @@ export async function mountEditor(app, id, tab, { shell }) {
     }
     if (q && (isScale(b))) {
       const sc = scaleOf(b);
-      if (b.type === 'scale' || b.type === 'rating') parts.push(fld('Highest value', h('input', { type: 'number', id: uid(), min: 3, max: b.type === 'rating' ? 10 : 10, value: sc.max, onInput: (e) => { b.max = Math.min(10, Math.max(3, +e.target.value || sc.max)); touch(); } })));
+      if (b.type === 'scale' || b.type === 'rating') parts.push(fld('Highest value', h('input', { type: 'number', id: uid(), min: 3, max: 10, value: sc.max, onInput: (e) => { b.max = Math.min(10, Math.max(3, +e.target.value || sc.max)); touch(); } })));
       if (b.type !== 'week_scale' && b.type !== 'rating') parts.push(fld('Label for the lowest end', text(b, 'minLabel', { ph: 'e.g. Not at all' })), fld('Label for the highest end', text(b, 'maxLabel', { ph: 'e.g. Very' })));
     }
     if (b.type === 'short_text' || b.type === 'long_text') parts.push(fld('Maximum length', h('input', { type: 'number', id: uid(), min: 10, max: 5000, value: b.maxLength ?? '', onInput: (e) => { e.target.value ? b.maxLength = Math.min(5000, +e.target.value) : delete b.maxLength; touch(); } })));
@@ -242,7 +242,7 @@ export async function mountEditor(app, id, tab, { shell }) {
       fld('Intro', text(s, 'intro', { area: true, ph: 'A calm sentence or two about what this is and how long it takes.' })),
       fld('Thank-you message', text(s, 'thanks', { area: true })),
       fld('Redirect after sending (optional)', text(s, 'redirect', { ph: 'https://…' }), 'Must start with https://. The thank-you message shows first.'),
-      check('Show the crisis resources note on the last screen', s.wellbeing !== false && s.crisis !== false, (v) => { v ? (delete s.wellbeing, s.crisis === false && delete s.crisis) : (s.wellbeing = false); touch(); }, 'Recommended whenever a form touches wellbeing.'),
+      check('Show the crisis resources note on the last screen', s.wellbeing !== false && s.crisis !== false, (v) => { if (v) { delete s.wellbeing; if (s.crisis === false) delete s.crisis; } else { s.wellbeing = false; } touch(); }, 'Recommended whenever a form touches wellbeing.'),
       fld('Custom crisis wording (optional)', text(s, 'crisis', { area: true }), 'Leave empty to use the standard CalmCampus wording.'),
       h('h2', { text: 'Privacy notice' }),
       h('p', { class: 'hint', text: 'Shown before the first question. The summary line and the table below are generated from your settings, so it can’t drift from what the form really does.' }),
@@ -275,8 +275,8 @@ export async function mountEditor(app, id, tab, { shell }) {
       h('h2', { text: 'Status' }),
       h('p', {}, h('span', { class: `tag ${form.status}`, text: form.status }), ' ', form.status === 'draft' ? 'Not public yet. Publish it to get a working link.' : live ? 'Taking answers.' : form.status === 'closed' ? 'Closed. The link shows a “closed” page.' : 'Archived.'),
       h('div', { class: 'row' },
-        live && h('button', { class: 'btn ghost sm', onClick: async () => { await db.updateForm(id, { status: 'closed' }); form.status = 'closed'; toast('Closed'); render(); refreshHeader(); }, text: 'Close the form' }),
-        form.status === 'closed' && h('button', { class: 'btn ghost sm', onClick: async () => { await db.updateForm(id, { status: 'published' }); form.status = 'published'; toast('Reopened'); render(); refreshHeader(); }, text: 'Reopen' })),
+        live && h('button', { class: 'btn ghost sm', onClick: safe(async () => { await db.updateForm(id, { status: 'closed' }); form.status = 'closed'; toast('Closed'); render(); refreshHeader(); }), text: 'Close the form' }),
+        form.status === 'closed' && h('button', { class: 'btn ghost sm', onClick: safe(async () => { await db.updateForm(id, { status: 'published' }); form.status = 'published'; toast('Reopened'); render(); refreshHeader(); }), text: 'Reopen' })),
       h('h2', { text: 'Public link' }),
       h('div', { class: 'copy' }, ro(url), h('button', { class: 'btn sm', onClick: () => copy(url), text: 'Copy' })),
       live && h('p', {}, h('a', { href: url, target: '_blank', rel: 'noopener', text: 'Open the public page ↗' })),
