@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { makeChallenge, verifyChallenge } from '../worker/src/index.js';
+import worker, { makeChallenge, verifyChallenge, buildValidatedUrl } from '../worker/src/index.js';
 import { solve } from '../docs/forms/pow.js';
 
 const env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_KEY: 'sb_secret_test', CHALLENGE_SECRET: 's3cret', MIN_FILL_MS: '0' };
@@ -459,4 +459,50 @@ test('follow-up email: valid accepted, over 320 characters refused, long input n
     assert.ok(ms < 250, `took ${ms} ms`);
   }
   assert.equal(calls.filter((c) => c.fn === 'submit_follow_up').length, 2);
+});
+
+// Without ORIGIN (no [vars] set), every other path is fetched as requested, but only through
+// buildValidatedUrl(): the two forms hosts, http(s) only, no "..", so the Worker can't be pointed elsewhere.
+test('without ORIGIN, pass-through goes only to the forms hosts', async () => {
+  const seen = [];
+  globalThis.fetch = async (req) => { seen.push(`${req.method} ${req.url}`); return new Response('page', { status: 200, headers: { 'access-control-allow-origin': '*' } }); };
+  for (const host of ['form.calmcampus.app', 'cc.braunf.com']) {
+    const r = await worker.fetch(new Request(`https://${host}/some-page?x=1`), env);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'page');
+    assert.equal(r.headers.get('access-control-allow-origin'), null, 'ORIGIN headers are still stripped');
+  }
+  assert.deepEqual(seen, ['GET https://form.calmcampus.app/some-page?x=1', 'GET https://cc.braunf.com/some-page?x=1']);
+});
+
+test('without ORIGIN, another host or a non-http(s) address is refused before anything is fetched', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('x'); };
+  for (const url of ['https://evil.example/some-page', 'http://169.254.169.254/latest/meta-data', 'https://form.calmcampus.app.evil.example/x', 'ftp://form.calmcampus.app/some-page']) {
+    await assert.rejects(worker.fetch(new Request(url), env), { message: 'Invalid URL' }, url);
+  }
+  assert.equal(calls, 0);
+});
+
+test('without ORIGIN, a request with ".." in its path is already resolved by the URL parser and stays on the same host', async () => {
+  const seen = [];
+  globalThis.fetch = async (req) => { seen.push(req.url); return new Response('x'); };
+  for (const url of ['https://form.calmcampus.app/a/../b', 'https://form.calmcampus.app/a/%2e%2e/b']) await worker.fetch(new Request(url), env);
+  assert.deepEqual(seen, ['https://form.calmcampus.app/b', 'https://form.calmcampus.app/b']);
+});
+
+// A Request never carries an unresolved ".." or an unparseable address, so those branches are checked on the helper itself.
+test('buildValidatedUrl: allowed hosts pass, everything else throws "Invalid URL"', () => {
+  assert.equal(buildValidatedUrl('https://form.calmcampus.app/some-page'), 'https://form.calmcampus.app/some-page');
+  assert.equal(buildValidatedUrl('http://cc.braunf.com/f/demo?x=1'), 'http://cc.braunf.com/f/demo?x=1');
+  for (const bad of [
+    'https://form.calmcampus.app/a/../b',     // path traversal
+    'https://form.calmcampus.app/a/%2e%2e/b', // encoded traversal
+    'https://form.calmcampus.app/a/%2E%2E/b',
+    'https://evil.example/some-page',         // another host
+    'ftp://form.calmcampus.app/x',            // not http(s)
+    'javascript://form.calmcampus.app/%0Aalert(1)',
+    'not a url',                              // unparseable
+    '',
+  ]) assert.throws(() => buildValidatedUrl(bad), { message: 'Invalid URL' }, bad);
 });
