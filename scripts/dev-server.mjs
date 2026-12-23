@@ -38,8 +38,17 @@ function staticHeaders(pathname) {
   return h;
 }
 
-function serveFile(res, file, pathname) {
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
+// True when `file` resolves (symlinks included) to a location inside `base`.
+function isInside(base, file) {
+  try {
+    const rel = path.relative(fs.realpathSync(base), fs.realpathSync(file));
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+
+// Only files inside `base` (docs/ or admin/) are served, never anything else under the repository root.
+function serveFile(res, base, file, pathname) {
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory() || !isInside(base, file)) return false;
   res.writeHead(200, { ...staticHeaders(pathname), 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res); return true;
 }
@@ -55,9 +64,16 @@ http.createServer(async (req, res) => {
   else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { ...staticHeaders(url.pathname), 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }); return fs.createReadStream(f).pipe(res); }
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
-  let p = decodeURIComponent(url.pathname); if (p.endsWith('/')) p += 'index.html';
-  const candidates = p.startsWith('/admin/') ? [path.join(root, p.replace(/^\/admin\//, 'admin/'))] : [];
-  candidates.push(path.join(root, 'docs', p));
-  if (candidates.some((f) => serveFile(res, f, url.pathname))) return;
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch { p = null; }
+  // Reject malformed encodings, NUL bytes, backslashes and any dot-segment after decoding (e.g. %2e%2e%2f).
+  if (p === null || p.includes('\0') || p.includes('\\') || p.split('/').some((s) => s === '..')) {
+    res.writeHead(400, { 'content-type': 'text/plain' }); return res.end('bad request');
+  }
+  if (p.endsWith('/')) p += 'index.html';
+  const docsDir = path.join(root, 'docs'), adminDir = path.join(root, 'admin');
+  const candidates = p.startsWith('/admin/') ? [[adminDir, path.join(root, p.replace(/^\/admin\//, 'admin/'))]] : [];
+  candidates.push([docsDir, path.join(docsDir, p)]);
+  if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
-}).listen(port, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
+}).listen(port, 'localhost', () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
