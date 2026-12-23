@@ -16,7 +16,7 @@ import { loadVercel, vercelHeaders, loadAdmin, adminHeaders } from './static-hea
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.argv[2] || process.env.PORT || 3400);
 // Loopback only by default, so the dev server is not reachable from the network. Set HOST to widen it deliberately.
-const HOST = process.env.HOST || 'localhost';
+const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 1_048_576;   // bytes accepted per request; the largest legitimate body (an admin form save) is far smaller
 const fake = createFake();
 const env = { SUPABASE_URL: `http://localhost:${port}/supabase`, SUPABASE_SERVICE_KEY: DEV_SERVICE_KEY, CHALLENGE_SECRET: 'dev-only-secret', MIN_FILL_MS: process.env.MIN_FILL_MS ?? '1500' };
@@ -41,8 +41,17 @@ function staticHeaders(pathname) {
   return h;
 }
 
-function serveFile(res, file, pathname) {
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
+// True when `file` resolves (symlinks included) to a location inside `base`.
+function isInside(base, file) {
+  try {
+    const rel = path.relative(fs.realpathSync(base), fs.realpathSync(file));
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+
+// Only files inside `base` (docs/ or admin/) are served, never anything else under the repository root.
+function serveFile(res, base, file, pathname) {
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory() || !isInside(base, file)) return false;
   res.writeHead(200, { ...staticHeaders(pathname), 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res); return true;
 }
@@ -76,9 +85,16 @@ http.createServer(async (req, res) => {
   else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { ...staticHeaders(url.pathname), 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }); return fs.createReadStream(f).pipe(res); }
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
-  let p = decodeURIComponent(url.pathname); if (p.endsWith('/')) p += 'index.html';
-  const candidates = p.startsWith('/admin/') ? [path.join(root, p.replace(/^\/admin\//, 'admin/'))] : [];
-  candidates.push(path.join(root, 'docs', p));
-  if (candidates.some((f) => serveFile(res, f, url.pathname))) return;
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch { p = null; }
+  // Reject malformed encodings, NUL bytes, backslashes and any dot-segment after decoding (e.g. %2e%2e%2f).
+  if (p === null || p.includes('\0') || p.includes('\\') || p.split('/').some((s) => s === '..')) {
+    res.writeHead(400, { 'content-type': 'text/plain' }); return res.end('bad request');
+  }
+  if (p.endsWith('/')) p += 'index.html';
+  const docsDir = path.join(root, 'docs'), adminDir = path.join(root, 'admin');
+  const candidates = p.startsWith('/admin/') ? [[adminDir, path.join(root, p.replace(/^\/admin\//, 'admin/'))]] : [];
+  candidates.push([docsDir, path.join(docsDir, p)]);
+  if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
 }).listen(port, HOST, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));

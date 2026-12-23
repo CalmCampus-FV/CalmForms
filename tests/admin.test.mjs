@@ -38,6 +38,50 @@ test('sign-out clears the session even when the logout call fails', async () => 
   assert.equal(auth.signedIn, false);
 });
 
+test('an unsolicited magic-link callback does not replace the signed-in session', async () => {
+  const store = browser({ access_token: 'mine', refresh_token: 'r', user: { email: 'me@b.eu' } });
+  let replaced = 0;
+  globalThis.history = { replaceState: () => { replaced++; } };
+  const calls = [];
+  globalThis.fetch = async (url) => { calls.push(String(url)); return Response.json({ id: 'x', email: 'attacker@b.eu' }); };
+  const { auth } = await freshStore();
+  globalThis.location.hash = '#access_token=attacker-token&refresh_token=ar&type=magiclink';
+  assert.equal(await auth.consumeHash(), false);
+  assert.equal(JSON.parse(store.get(KEY)).access_token, 'mine');
+  assert.equal(auth.email, 'me@b.eu');
+  assert.equal(replaced, 1, 'the fragment is removed from the address');
+  assert.deepEqual(calls, [], 'the token is not even sent anywhere');
+});
+
+test('a magic-link callback is accepted once, for the address this browser asked for, and expires', async () => {
+  const store = browser(null);
+  globalThis.history = { replaceState: () => {} };
+  let who = 'me@b.eu';
+  globalThis.fetch = async (url) => String(url).endsWith('/auth/v1/otp') ? Response.json({}) : Response.json({ id: 'x', email: who });
+  const { auth } = await freshStore();
+  const hash = '#access_token=tok&refresh_token=r&type=magiclink';
+
+  await auth.sendLink(' Me@B.eu ');
+  globalThis.location.hash = hash;
+  assert.equal(await auth.consumeHash(), true);
+  assert.equal(auth.email, 'me@b.eu');
+  globalThis.location.hash = hash;
+  assert.equal(await auth.consumeHash(), false, 'a second use is refused');
+
+  await auth.signOut();
+  await auth.sendLink('me@b.eu'); who = 'attacker@b.eu';
+  globalThis.location.hash = hash;
+  assert.equal(await auth.consumeHash(), false, 'a token for another address is refused');
+  assert.equal(auth.signedIn, false);
+
+  who = 'me@b.eu';
+  await auth.sendLink('me@b.eu');
+  store.set('cc-admin-login', JSON.stringify({ email: 'me@b.eu', exp: Date.now() - 1 }));
+  globalThis.location.hash = hash;
+  assert.equal(await auth.consumeHash(), false, 'an expired request is refused');
+  assert.equal(auth.signedIn, false);
+});
+
 test('embed snippet escapes the title and address for an HTML attribute', () => {
   const s = embedSnippet('https://form.calmcampus.app/f/demo', 'A "calm" <form> & co');
   assert.equal(s, '<iframe src="https://form.calmcampus.app/f/demo" title="A &quot;calm&quot; &lt;form&gt; &amp; co" width="100%" height="720" style="border:0" loading="lazy"></iframe>');

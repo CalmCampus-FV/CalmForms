@@ -238,7 +238,7 @@ export function shuffled(arr, rnd = Math.random) {
   return a;
 }
 
-const csvCell = (v) => {
+export const csvCell = (v) => {
   let s = Array.isArray(v) ? v.join('; ') : v === undefined || v === null ? '' : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // neutralise spreadsheet formula injection from free text
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
