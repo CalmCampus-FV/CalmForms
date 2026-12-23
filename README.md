@@ -2,6 +2,11 @@
 
 [![CI](https://github.com/CalmCampus-FV/CalmForms/actions/workflows/ci.yml/badge.svg)](https://github.com/CalmCampus-FV/CalmForms/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=CalmCampus-FV_CalmForms&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=CalmCampus-FV_CalmForms)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=CalmCampus-FV_CalmForms&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=CalmCampus-FV_CalmForms)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=CalmCampus-FV_CalmForms&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=CalmCampus-FV_CalmForms)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=CalmCampus-FV_CalmForms&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=CalmCampus-FV_CalmForms)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=CalmCampus-FV_CalmForms&metric=coverage)](https://sonarcloud.io/summary/new_code?id=CalmCampus-FV_CalmForms)
 
 The forms platform of **CalmCampus**: a form builder and public form pages in the CalmCampus design system, with an anonymous mode that the system enforces rather than just promises. No trackers, no third-party scripts. Moved here from [CalmWeb](https://github.com/CalmCampus-FV/CalmWeb) with its history.
 
