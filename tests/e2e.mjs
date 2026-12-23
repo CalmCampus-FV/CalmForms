@@ -785,7 +785,10 @@ async function adminErrors(browser) {
   await page.locator('#em').waitFor();
   await page.unrouteAll();
 
-  // Signing in through the emailed link puts the session in the URL fragment
+  // Signing in through the emailed link puts the session in the URL fragment (only after this browser asked for a link)
+  await page.locator('#em').fill('dev@localhost');
+  await button(page, 'Email me a link instead').click();
+  await page.getByText('Check your email and open the link on this device.').waitFor();
   await page.goto(`${BASE}/admin/#access_token=dev-admin-token&refresh_token=dev-refresh&type=magiclink`);
   await page.getByRole('heading', { name: 'Your forms' }).waitFor();
   assert.equal(page.url(), `${BASE}/admin/#/`);
