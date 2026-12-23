@@ -26,7 +26,9 @@ export async function mountResults(root, form, id) {
     const doc = docFor(), scope = inScope(), qs = doc.pages.flatMap((p) => p.blocks).filter(isQuestion);
     const filtered = scope.filter((r) => matches(r, doc));
     const filtering = !!(st.q || (st.fq && st.fv));
-    const hide = filtering && filtered.length < MIN_GROUP;
+    // Anonymous scopes (all versions, or one version) with 1 to MIN_GROUP-1 responses are never itemised, filter or not.
+    const smallScope = !identified && scope.length > 0 && scope.length < MIN_GROUP;
+    const hide = smallScope || (filtering && filtered.length < MIN_GROUP);
     const label = (b, x) => (x === 'other' ? 'Other' : (b.options || []).find((o) => o.id === x)?.label ?? x);
     const cell = (b, v) => v === undefined ? '' : hasOptions(b) ? (Array.isArray(v) ? v.map((x) => label(b, x)).join(', ') : label(b, v)) : Array.isArray(v) ? v.join(', ') : String(v);
 
@@ -49,8 +51,8 @@ export async function mountResults(root, form, id) {
 
     const exportRows = scope.map((r) => ({ week: r.week, answers: r.answers, extra: identified ? [r.contact?.name || '', r.contact?.email || ''] : [] }));
     const exports = h('div', { class: 'row' },
-      h('button', { class: 'btn sm', onClick: () => download(`${form.slug}-responses.csv`, toCsv(doc, exportRows, identified ? ['name', 'email'] : []), 'text/csv'), text: 'Download CSV' }),
-      h('button', { class: 'btn sm ghost', onClick: () => download(`${form.slug}-responses.json`, JSON.stringify({ form: form.slug, privacy_mode: form.privacy_mode, exported: new Date().toISOString().slice(0, 10), questions: qs.map((b) => ({ id: b.id, label: b.label, type: b.type, options: b.options })), responses: shuffled(scope).map((r) => ({ week: r.week, answers: r.answers, ...(identified ? { contact: r.contact } : {}) })) }, null, 2), 'application/json'), text: 'Download JSON' }),
+      h('button', { class: 'btn sm', disabled: hide, onClick: () => hide || download(`${form.slug}-responses.csv`, toCsv(doc, exportRows, identified ? ['name', 'email'] : []), 'text/csv'), text: 'Download CSV' }),
+      h('button', { class: 'btn sm ghost', disabled: hide, onClick: () => hide || download(`${form.slug}-responses.json`, JSON.stringify({ form: form.slug, privacy_mode: form.privacy_mode, exported: new Date().toISOString().slice(0, 10), questions: qs.map((b) => ({ id: b.id, label: b.label, type: b.type, options: b.options })), responses: shuffled(scope).map((r) => ({ week: r.week, answers: r.answers, ...(identified ? { contact: r.contact } : {}) })) }, null, 2), 'application/json'), text: 'Download JSON' }),
       h('button', { class: 'btn sm ghost danger', disabled: !all.length, onClick: safe(async () => {
         if (!(await confirmBox('Delete all responses?', `This permanently deletes ${all.length} response(s) for “${form.title}”. Export first if you need them.`, 'Delete all'))) return;
         if (identified) await Promise.all(all.map((r) => db.deleteIdentified(r.id))); else await db.deleteResponses(id);
@@ -65,7 +67,7 @@ export async function mountResults(root, form, id) {
         : s.texts ? h('div', { class: 'texts' }, s.texts.slice(0, 60).map((t) => h('p', { text: String(t) }))) : null);
 
     const shown = hide ? [] : filtered.slice(0, st.limit);
-    const table = hide ? h('p', { class: 'note', text: `Fewer than ${MIN_GROUP} responses match this filter, so they’re hidden. That protects respondents from being picked out.` })
+    const table = hide ? h('p', { class: 'note', text: `Fewer than ${MIN_GROUP} responses ${smallScope ? 'so far' : 'match this filter'}, so individual answers and exports are hidden. That protects respondents from being picked out.` })
       : h('div', {}, h('div', { class: 'tablewrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', { text: 'Week' }), identified && h('th', { text: 'Contact' }), qs.map((b) => h('th', { text: b.label.slice(0, 40) })), h('th', { 'aria-label': 'Actions' }))),
         h('tbody', {}, shown.map((r) => h('tr', {}, h('td', { text: r.week }), identified && h('td', { text: [r.contact?.name, r.contact?.email].filter(Boolean).join(' · ') }), qs.map((b) => h('td', { text: cell(b, r.answers[b.id]).slice(0, 200) })),
           h('td', {}, h('button', { class: 'btn sm ghost danger', onClick: safe(async () => { if (await confirmBox('Delete this response?', 'It can’t be undone.')) { await (identified ? db.deleteIdentified(r.id) : db.deleteResponse(r.id)); toast('Deleted'); await mountResults(root, form, id); } }), text: 'Delete' }))))))),
@@ -84,7 +86,6 @@ export async function mountResults(root, form, id) {
       h('div', { class: 'filters' }, search, fqSel, negSel, fvSel), filtering && !hide && h('p', { class: 'note', text: `${filtered.length} responses match.` }),
       hide ? table : sums.map(chart),
       h('h2', { text: 'Responses' }), exports,
-      !identified && !filtering && scope.length > 0 && scope.length < MIN_GROUP && h('p', { class: 'note', text: `Only ${scope.length} so far. With so few, free-text answers could identify someone, so handle them carefully.` }),
       hide ? null : table,
       !identified && followUps.length > 0 && h('details', {}, h('summary', { text: `Follow-up emails (${followUps.length}), kept apart from the answers` }),
         h('p', { class: 'hint', text: 'These carry only the week. Nothing connects them to a response.' }),
