@@ -7,6 +7,16 @@ let session = null;
 try { session = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* storage may be blocked */ }
 const save = (s) => { session = s; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch { /* ignore */ } };
 
+// A link login this browser started: the address it was sent to, valid for a short time and for one use.
+const PENDING = 'cc-admin-login';
+const PENDING_MS = 60 * 60 * 1000;
+const setPending = (email) => { try { localStorage.setItem(PENDING, JSON.stringify({ email: String(email).trim().toLowerCase(), exp: Date.now() + PENDING_MS })); } catch { /* ignore */ } };
+function takePending() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(PENDING) || 'null'); localStorage.removeItem(PENDING); } catch { /* ignore */ }
+  return v && typeof v.email === 'string' && v.email && v.exp > Date.now() ? v.email : null;
+}
+
 const base = () => config.supabaseUrl;
 async function raw(path, { method = 'GET', body, headers = {}, auth = true } = {}) {
   const h = { apikey: config.anonKey, ...headers };
@@ -50,16 +60,24 @@ export const auth = {
   async sendLink(email) {
     const r = await raw('/auth/v1/otp', { method: 'POST', body: { email, create_user: false }, auth: false });
     if (!r.ok) throw new Error('Couldn’t send a link. Check the address.');
+    setPending(email);
   },
   // Coming back from the emailed link: Supabase puts the session in the URL fragment.
+  // Only accepted when this browser asked for a link (login-CSRF guard): a callback that this browser did not
+  // request, has expired, or belongs to another address is discarded and never replaces the current session.
   async consumeHash() {
     const m = location.hash.match(/^#.*access_token=/); if (!m) return false;
     const p = new URLSearchParams(location.hash.slice(1));
-    const access = p.get('access_token'); if (!access) return false;
+    const access = p.get('access_token');
     history.replaceState(null, '', location.pathname + '#/');
-    const u = await fetch(base() + '/auth/v1/user', { headers: { apikey: config.anonKey, authorization: `Bearer ${access}` } });
+    if (!access) return false;
+    const pending = takePending(); if (!pending) return false;
+    let u;
+    try { u = await fetch(base() + '/auth/v1/user', { headers: { apikey: config.anonKey, authorization: `Bearer ${access}` } }); } catch { return false; }
     if (!u.ok) return false;
-    save({ access_token: access, refresh_token: p.get('refresh_token'), user: await u.json() }); return true;
+    const user = await u.json();
+    if (String(user?.email || '').trim().toLowerCase() !== pending) return false;
+    save({ access_token: access, refresh_token: p.get('refresh_token'), user }); return true;
   },
   async signOut() { try { await raw('/auth/v1/logout', { method: 'POST' }); } catch { /* ignore */ } save(null); },
   async isAdmin() { try { return (await rows('/rest/v1/admins?select=user_id')).length > 0; } catch { return false; } },
