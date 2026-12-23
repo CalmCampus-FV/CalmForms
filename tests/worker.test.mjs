@@ -450,11 +450,13 @@ test('follow-up email: valid accepted, over 320 characters refused, long input n
 
   // inputs that make a backtracking email regex work hard: refused at once, by length or by the regex
   for (const contact of ['a@' + '.'.repeat(400), '.'.repeat(90_000), 'a@' + 'b.'.repeat(45_000), 'a@b' + '.b'.repeat(159), '', '   ', 42]) {
+    const req = post('/api/f/demo/follow-up', { contact, ...(await pow()) }); // proof-of-work solved outside the timing
     const t0 = performance.now();
-    const res = await send(contact);
+    const res = await worker.fetch(req, env);
+    const ms = performance.now() - t0;
     assert.equal(res.status, 400, String(contact).slice(0, 20));
     assert.deepEqual(await res.json(), { error: 'invalid' });
-    assert.ok(performance.now() - t0 < 250, `took ${performance.now() - t0} ms`);
+    assert.ok(ms < 250, `took ${ms} ms`);
   }
   assert.equal(calls.filter((c) => c.fn === 'submit_follow_up').length, 2);
 });
