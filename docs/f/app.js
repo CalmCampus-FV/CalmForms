@@ -13,7 +13,7 @@ function message(title, text) {
 }
 
 if (!slug) {
-  mountDelete(root, publicApi(''));
+  mountDelete(root, publicApi(''), '/');
 } else {
   const api = publicApi(slug);
   api.form().then((form) => {

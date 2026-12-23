@@ -13,7 +13,7 @@ let cleanup = null;
 function shell(crumb, ...right) {
   return h('header', { class: 'bar' }, h('a', { href: '#/', 'aria-label': 'All forms' }, h('picture', {}, h('source', { media: '(prefers-color-scheme: dark)', srcset: '/assets/brand/first-sprout-horizontal-reversed.svg' }), h('img', { src: LOGO, alt: 'CalmCampus' }))),
     h('div', { class: 'grow crumb', text: crumb }), ...right,
-    h('button', { class: 'btn ghost sm', onClick: async () => { await auth.signOut(); route(); }, text: 'Sign out' }));
+    h('button', { class: 'btn ghost sm', onClick: async () => { if (cleanup) { const c = cleanup; cleanup = null; await c(); } await auth.signOut(); route(); }, text: 'Sign out' }));
 }
 
 // ── Login: Supabase email + password (or an emailed link); RLS decides if you are an admin ──

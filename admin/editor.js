@@ -6,6 +6,7 @@ import { TYPES, newBlock, newId, isQuestion, hasOptions, isScale, scaleOf, valid
 import { mountForm, notice } from '/forms/render.js';
 import { mountResults } from './results.js';
 import { config } from './config.js';
+import { embedSnippet } from './embed.js';
 
 const IMAGES = ['assets/screens/home.png', 'assets/screens/insights.png', 'assets/screens/profile.png', 'assets/og-image.png'];
 const OPS = { eq: 'is', neq: 'is not', includes: 'includes', gt: 'is more than', lt: 'is less than', answered: 'is answered', not_answered: 'is not answered' };
@@ -268,7 +269,7 @@ export async function mountEditor(app, id, tab, { shell }) {
   function shareView() {
     const url = `${config.publicOrigin}/f/${form.slug}`;
     const live = form.status === 'published';
-    const embed = `<iframe src="${url}" title="${form.title.replace(/"/g, '&quot;')}" width="100%" height="720" style="border:0" loading="lazy"></iframe>`;
+    const embed = embedSnippet(url, form.title);
     const ro = (v) => h('input', { type: 'text', readonly: true, value: v, 'aria-label': 'Link', onFocus: (e) => e.target.select() });
     return h('div', { class: 'share' },
       h('h2', { text: 'Status' }),
@@ -319,5 +320,6 @@ export async function mountEditor(app, id, tab, { shell }) {
     page.replaceChildren(tabs, body);
   }
   refreshHeader(); render();
-  return () => { dead.v = true; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); save.flush(); };
+  // Returns the final save, so signing out can wait for it while the session is still valid.
+  return () => { dead.v = true; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); return save.flush(); };
 }

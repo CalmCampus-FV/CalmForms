@@ -2,6 +2,8 @@
 // Local development server: one origin serving the site (docs/), the admin (admin/ at /admin/),
 // the real ingest Worker code (/api, /f/<slug>) and an in-memory fake of Supabase (/supabase).
 // No Docker, no accounts, no secrets. Data lives in memory and is gone when you stop it.
+// Static files get the production headers (vercel.json for the site, dist-admin/_headers for /admin/), so a
+// CSP or framing problem shows up locally too. Run `bash scripts/assemble-admin.sh` once for the admin's.
 //   node scripts/dev-server.mjs [port]
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/src/index.js';
 import { createFake, DEV_SERVICE_KEY } from './fake-supabase.mjs';
+import { loadVercel, vercelHeaders, loadAdmin, adminHeaders } from './static-headers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.argv[2] || process.env.PORT || 3400);
@@ -23,9 +26,21 @@ globalThis.fetch = (input, init) => {
   return url.startsWith(env.SUPABASE_URL) ? fake(new Request(url, init)) : realFetch(input, init);
 };
 
-function serveFile(res, file) {
+// Production headers for a static path. Read on every request, so edits to vercel.json show up at once.
+// HSTS is left out: on http://localhost it means nothing, and a browser that kept it would break other local servers.
+function staticHeaders(pathname) {
+  let h = {};
+  try {
+    if (pathname.startsWith('/admin/')) h = fs.existsSync(path.join(root, 'dist-admin/_headers')) ? adminHeaders(pathname.slice('/admin'.length), loadAdmin()) : {};
+    else h = vercelHeaders(pathname, loadVercel());
+  } catch { /* a broken config shows up in the tests */ }
+  delete h['strict-transport-security'];
+  return h;
+}
+
+function serveFile(res, file, pathname) {
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
-  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  res.writeHead(200, { ...staticHeaders(pathname), 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res); return true;
 }
 
@@ -37,12 +52,12 @@ http.createServer(async (req, res) => {
   let out;
   if (url.pathname.startsWith('/supabase/')) out = await fake(request);
   else if (url.pathname.startsWith('/api/')) out = await worker.fetch(request, env);
-  else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { 'content-type': TYPES['.html'] }); return fs.createReadStream(f).pipe(res); }
+  else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { ...staticHeaders(url.pathname), 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }); return fs.createReadStream(f).pipe(res); }
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
   let p = decodeURIComponent(url.pathname); if (p.endsWith('/')) p += 'index.html';
   const candidates = p.startsWith('/admin/') ? [path.join(root, p.replace(/^\/admin\//, 'admin/'))] : [];
   candidates.push(path.join(root, 'docs', p));
-  if (candidates.some((f) => serveFile(res, f))) return;
+  if (candidates.some((f) => serveFile(res, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
 }).listen(port, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));

@@ -96,4 +96,79 @@ set role service_role;
 do $$ begin
   assert not public.submit_follow_up('pilot-intake', 'a@b.eu'), 'identified forms take no follow-ups';
 end $$;
+-- ── Access review: what anon and a signed-in non-admin can reach (nothing), and who may call what ──
+-- Data first, so "reads zero rows" means something.
+set role service_role;
+select public.submit_identified('pilot-intake', '{"q":2}', '{"email":"keep@y.eu"}', 'hash2');
+reset role;
+do $$ begin
+  assert (select count(*) from public.responses) > 0 and (select count(*) from public.follow_ups) > 0
+     and (select count(*) from public.identified_responses) > 0 and (select count(*) from public.page_reach) > 0, 'fixtures present';
+end $$;
+
+-- anon: no table can be read or written directly
+set role anon;
+do $$ declare t text; begin
+  foreach t in array array['admins', 'forms', 'form_versions', 'responses', 'page_reach', 'follow_ups', 'identified_responses'] loop
+    begin execute format('select count(*) from public.%I', t); raise exception 'anon read % must fail', t;
+    exception when insufficient_privilege then null; end;
+    begin execute format('insert into public.%I default values', t); raise exception 'anon insert into % must fail', t;
+    exception when insufficient_privilege then null; end;
+    begin execute format('delete from public.%I', t); raise exception 'anon delete from % must fail', t;
+    exception when insufficient_privilege then null; end;
+  end loop;
+end $$;
+-- anon: none of the admin or maintenance functions run
+do $$ begin
+  begin perform public.publish_form('00000000-0000-0000-0000-000000000000'); raise exception 'anon publish_form must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.purge_expired(); raise exception 'anon purge_expired must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.reshuffle_anonymous(); raise exception 'anon reshuffle_anonymous must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.get_public_form('case-study'); raise exception 'anon get_public_form must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.delete_identified('hash2'); raise exception 'anon delete_identified must fail'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- A signed-in user who is not an admin reads zero rows everywhere and cannot write
+set role authenticated; set request.jwt.sub = '00000000-0000-0000-0000-0000000000bb';
+do $$ begin
+  assert (select count(*) from public.responses) = 0, 'non-admin reads no responses';
+  assert (select count(*) from public.follow_ups) = 0, 'non-admin reads no follow-ups';
+  assert (select count(*) from public.identified_responses) = 0, 'non-admin reads no identified responses';
+  assert (select count(*) from public.page_reach) = 0, 'non-admin reads no page counters';
+  assert (select count(*) from public.form_versions) = 0, 'non-admin reads no versions';
+  assert (select count(*) from public.admins) = 0, 'non-admin is not on the admin list';
+  delete from public.responses; delete from public.follow_ups; delete from public.identified_responses;
+  begin perform public.publish_form((select id from public.forms limit 1)); raise exception 'non-admin publish must fail';
+  exception when insufficient_privilege then null; end;
+  begin perform public.purge_expired(); raise exception 'authenticated purge_expired must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.reshuffle_anonymous(); raise exception 'authenticated reshuffle must fail'; exception when insufficient_privilege then null; end;
+  begin perform public.submit_response('case-study', '{}'); raise exception 'authenticated submit_response must fail'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from public.responses) > 0 and (select count(*) from public.follow_ups) > 0
+     and (select count(*) from public.identified_responses) > 0, 'non-admin deletes removed nothing';
+end $$;
+
+-- Execute rights: the respondent and maintenance functions belong to service_role (the Worker) alone;
+-- publish_form to signed-in users (it checks is_admin itself). PUBLIC grants count for every role here.
+do $$ declare f text; r text; begin
+  foreach f in array array['public.get_public_form(text)', 'public.submit_response(text, jsonb)',
+      'public.submit_identified(text, jsonb, jsonb, text)', 'public.delete_identified(text)', 'public.purge_expired()',
+      'public.track_page(text, integer, text)', 'public.submit_follow_up(text, text)', 'public.reshuffle_anonymous()'] loop
+    foreach r in array array['anon', 'authenticated'] loop
+      assert not has_function_privilege(r, f, 'execute'), format('%s must not execute %s', r, f);
+    end loop;
+    assert has_function_privilege('service_role', f, 'execute'), format('service_role executes %s', f);
+  end loop;
+  assert not has_function_privilege('anon', 'public.publish_form(uuid)', 'execute'), 'anon must not execute publish_form';
+  assert has_function_privilege('authenticated', 'public.publish_form(uuid)', 'execute'), 'authenticated executes publish_form';
+  -- every respondent function runs with an empty search_path
+  assert not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                      where n.nspname = 'public' and p.prosecdef
+                        and not coalesce(p.proconfig @> array['search_path=""'], false)), 'security definer functions pin search_path';
+  -- and RLS is on for every table in public
+  assert not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                      where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity), 'RLS on every table';
+end $$;
 \echo ALL SQL TESTS PASSED

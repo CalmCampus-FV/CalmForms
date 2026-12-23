@@ -1,0 +1,10 @@
+# Secret scanning (CI job "audit"). Gitleaks' default rules, minus the one value that is public by design:
+# the Supabase publishable (anon) key in admin/config.js. The service key and CHALLENGE_SECRET live only in
+# Worker secrets and must never match this.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Supabase publishable key: public by design, row-level security protects the data"
+regexTarget = "match"
+regexes = ['''sb_publishable_[A-Za-z0-9_-]+''']

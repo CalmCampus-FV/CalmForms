@@ -24,17 +24,18 @@ Addresses: forms at `form.calmcampus.app` (Vercel behind the Worker; routes in `
 node scripts/dev-server.mjs                    # forms + admin (/admin/, any email and password) + Worker + fake Supabase
 node scripts/seed-dev.mjs                      # publish the templates into the running dev server
 python3 scripts/check-site.py                  # links resolve, nothing loads from third parties
-node --test tests/*.test.mjs                   # core, proof-of-work, Worker
+node --test tests/*.test.mjs                   # core, proof-of-work, Worker, response headers, admin
 bash scripts/assemble-admin.sh                 # admin bundle
 bash supabase/tests/run.sh                     # migration + RLS + anonymity tests (needs PostgreSQL binaries)
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the checks above. `.github/workflows/claude.yml` is the Claude Code action (write access, triggered by `@claude`); it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
+CI (`.github/workflows/ci.yml`) runs all of the checks above, plus a gitleaks secret scan (`.gitleaks.toml`). Actions are pinned to commit SHAs. `.github/workflows/claude.yml` is the Claude Code action (write access, triggered by `@claude`); it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
 
 ## Principles
 
 - `docs/forms/core.js` is shared by the browser and the Worker, so keep it pure (no DOM, no network). Anonymous tables must never gain an identifying or fine-grained column; `supabase/tests/forms.test.sql` asserts the column lists.
 - No third-party scripts, fonts or embeds anywhere, including the admin; CSP is `'self'`-only, so no inline scripts or style attributes (set styles through CSSOM).
+- Response headers: `vercel.json` for the public site (`/f/*` may be framed by any site, every other path has `frame-ancestors 'none'`) and the `_headers` heredoc in `scripts/assemble-admin.sh` for the admin. `tests/headers.test.mjs` asserts both, and the dev server sends the same headers. The Worker adds its own to `/api/*` and strips Vercel's `Access-Control-Allow-Origin`. `/api/*` never answers CORS and refuses POSTs from other origins.
 - Never commit secrets: the Supabase service key and `CHALLENGE_SECRET` live only in Worker secrets. The anon key in `admin/config.js` is public by design.
 
 ## Wording rules (all CalmCampus copy)
