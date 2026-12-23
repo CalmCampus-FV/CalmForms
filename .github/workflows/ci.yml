@@ -18,7 +18,7 @@ jobs:
         run: python3 scripts/check-site.py
 
   unit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +30,11 @@ jobs:
         run: node --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info tests/*.test.mjs
       - name: Admin bundle assembles
         run: bash scripts/assemble-admin.sh
+      - name: Admin and form end-to-end tests (with coverage)
+        run: |
+          npm i --no-save --ignore-scripts playwright@1.48.2
+          ./node_modules/.bin/playwright install --with-deps chromium
+          E2E_COVERAGE=lcov-e2e.info node tests/e2e.mjs
       - name: SonarCloud Scan
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0

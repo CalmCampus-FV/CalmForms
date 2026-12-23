@@ -1,4 +1,4 @@
-// Admin modules that run without a DOM: sign-out and the embed snippet.
+// Admin modules that run without a DOM: sign-out, session refresh, link-name retries, paging and the embed snippet.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { embedSnippet } from '../admin/embed.js';
@@ -44,4 +44,50 @@ test('embed snippet escapes the title and address for an HTML attribute', () => 
   const evil = embedSnippet('https://form.calmcampus.app/f/x', '"><script>alert(1)</script>');
   assert.equal(evil.match(/title="([^"]*)"/)[1], '&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
   assert.ok(!evil.includes('<script>'), evil);
+});
+
+test('an expired session is refreshed once and the request retried with the new token', async () => {
+  const store = browser({ access_token: 'old', refresh_token: 'ref', user: { email: 'a@b.eu' } });
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push(`${init.method || 'GET'} ${String(url).replace('http://localhost:4330/supabase', '')} ${init.headers?.authorization || '-'}`);
+    if (String(url).includes('grant_type=refresh_token')) return Response.json({ access_token: 'new', refresh_token: 'ref2', user: { email: 'a@b.eu' } });
+    return init.headers?.authorization === 'Bearer new' ? Response.json([{ id: 'f1' }]) : Response.json({}, { status: 401 });
+  };
+  const { db } = await freshStore();
+  assert.deepEqual(await db.listForms(), [{ id: 'f1' }]);
+  assert.deepEqual(seen.map((s) => s.replace(/\?.*? /, ' ')), ['GET /rest/v1/forms Bearer old', 'POST /auth/v1/token -', 'GET /rest/v1/forms Bearer new']);
+  assert.equal(JSON.parse(store.get(KEY)).access_token, 'new');
+});
+
+test('a new form takes the next free link name, and gives up after 20 tries', async () => {
+  browser({ access_token: 'acc', refresh_token: 'ref', user: {} });
+  const slugs = [];
+  let free = 3;
+  globalThis.fetch = async (url, init = {}) => {
+    const { slug } = JSON.parse(init.body);
+    slugs.push(slug);
+    return slugs.length === free ? Response.json([{ id: 'new', slug }], { status: 201 }) : Response.json({ code: '23505', message: 'duplicate key' }, { status: 409 });
+  };
+  const { db } = await freshStore();
+  assert.deepEqual(await db.createForm({ slug: 'demo', title: 'Demo' }), { id: 'new', slug: 'demo-3' });
+  assert.deepEqual(slugs, ['demo', 'demo-2', 'demo-3']);
+  slugs.length = 0; free = 0;
+  await assert.rejects(db.createForm({ slug: 'demo', title: 'Demo' }), /Couldn’t find a free slug\./);
+  assert.equal(slugs.length, 20);
+  globalThis.fetch = async () => Response.json({ message: 'boom' }, { status: 500 });
+  await assert.rejects(db.createForm({ slug: 'demo', title: 'Demo' }), (e) => e.message === 'boom' && e.status === 500);
+});
+
+test('results are read in pages of 1000, so none are cut off', async () => {
+  browser({ access_token: 'acc', refresh_token: 'ref', user: {} });
+  const offsets = [];
+  globalThis.fetch = async (url) => {
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    offsets.push(offset);
+    return Response.json(Array.from({ length: offset === 0 ? 1000 : 5 }, (_, i) => ({ id: offset + i })));
+  };
+  const { db } = await freshStore();
+  assert.equal((await db.responses('f1')).length, 1005);
+  assert.deepEqual(offsets, [0, 1000]);
 });

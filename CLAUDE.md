@@ -26,10 +26,11 @@ node scripts/seed-dev.mjs                      # publish the templates into the 
 python3 scripts/check-site.py                  # links resolve, nothing loads from third parties
 node --test tests/*.test.mjs                   # core, proof-of-work, Worker, response headers, admin
 bash scripts/assemble-admin.sh                 # admin bundle
+node tests/e2e.mjs                             # headless Chromium over the public form and the admin (after the admin bundle; needs playwright)
 bash supabase/tests/run.sh                     # migration + RLS + anonymity tests (needs PostgreSQL binaries)
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the checks above, plus a gitleaks secret scan (`.gitleaks.toml`). Actions are pinned to commit SHAs. `.github/workflows/claude.yml` is the Claude Code action (write access, triggered by `@claude`); it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
+CI (`.github/workflows/ci.yml`) runs all of the checks above, plus a gitleaks secret scan (`.gitleaks.toml`) and a SonarCloud scan that reads the unit and end-to-end coverage (`lcov.info`, `lcov-e2e.info`). Actions are pinned to commit SHAs. `.github/workflows/claude.yml` is the Claude Code action (write access, triggered by `@claude`); it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
 
 ## Principles
 
