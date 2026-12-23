@@ -15,6 +15,9 @@ import { loadVercel, vercelHeaders, loadAdmin, adminHeaders } from './static-hea
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.argv[2] || process.env.PORT || 3400);
+// Loopback only by default, so the dev server is not reachable from the network. Set HOST to widen it deliberately.
+const HOST = process.env.HOST || '127.0.0.1';
+const MAX_BODY = 1_048_576;   // bytes accepted per request; the largest legitimate body (an admin form save) is far smaller
 const fake = createFake();
 const env = { SUPABASE_URL: `http://localhost:${port}/supabase`, SUPABASE_SERVICE_KEY: DEV_SERVICE_KEY, CHALLENGE_SECRET: 'dev-only-secret', MIN_FILL_MS: process.env.MIN_FILL_MS ?? '1500' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.pdf': 'application/pdf', '.csv': 'text/csv' };
@@ -53,9 +56,27 @@ function serveFile(res, base, file, pathname) {
   fs.createReadStream(file).pipe(res); return true;
 }
 
+// Refuses an oversized request before anything is buffered. The Worker applies its own, smaller limit later
+// (100 KB), but only after the body has been read here, so the cap has to be enforced at ingress.
+function tooLarge(req, res) {
+  if (res.headersSent) return;
+  res.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
+  res.end('too large', () => req.destroy());
+}
+
 http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${port}`);
-  const chunks = []; for await (const c of req) chunks.push(c);
+  let url;
+  try { url = new URL(req.url, `http://localhost:${port}`); } catch { res.writeHead(400, { 'content-type': 'text/plain', connection: 'close' }); return res.end('bad request'); }
+  const declared = req.headers['content-length'];
+  if (declared !== undefined && !(Number(declared) <= MAX_BODY)) return tooLarge(req, res);
+  const chunks = []; let size = 0;
+  try {
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_BODY) { chunks.length = 0; return tooLarge(req, res); }   // chunked or understated bodies
+      chunks.push(c);
+    }
+  } catch { return; }                                                          // client aborted mid-body
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
   let out;
@@ -76,4 +97,4 @@ http.createServer(async (req, res) => {
   candidates.push([docsDir, path.join(docsDir, p)]);
   if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
-}).listen(port, '127.0.0.1', () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
+}).listen(port, HOST, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
