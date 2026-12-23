@@ -5,6 +5,8 @@
    (root-relative paths resolve against docs/, or admin/ for admin pages).
 2. No third-party scripts, styles, fonts, frames or images in any page or stylesheet: the
    site and the forms load nothing from other hosts. Plain links (<a href>) are fine.
+3. Nothing the strict CSP ('self' only) would block: no inline <script> without src, no <style>
+   element, no style="" attribute and no on*="" event handler attribute in any page.
 """
 import pathlib, re, sys
 
@@ -34,6 +36,18 @@ for page in pages:
             continue  # a canonical or alternate link names the page's address; it loads nothing
         for url in re.findall(r'(?:src|href|srcset|data)="(https?://[^"]+)"', tag):
             bad.append(f"{page.relative_to(root)}: external resource {url}")
+    # inline code and styles: the CSP has no 'unsafe-inline', so these would be blocked in the browser
+    markup = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    for attrs in re.findall(r"<script\b([^>]*)>", markup, flags=re.I):
+        if not re.search(r"\ssrc\s*=", attrs, flags=re.I):
+            bad.append(f"{page.relative_to(root)}: inline <script> (use a file with src)")
+    if re.search(r"<style\b", markup, flags=re.I):
+        bad.append(f"{page.relative_to(root)}: inline <style> element (use a stylesheet)")
+    for tag in re.findall(r"<[a-zA-Z][^>]*>", markup):
+        if re.search(r"""\sstyle\s*=""", tag, flags=re.I):
+            bad.append(f"{page.relative_to(root)}: inline style attribute in {tag[:60]}")
+        if re.search(r"""\son[a-z]+\s*=""", tag, flags=re.I):
+            bad.append(f"{page.relative_to(root)}: inline event handler in {tag[:60]}")
 
 for css in list(docs.rglob("*.css")) + list(admin.glob("*.css")):
     for url in re.findall(r"url\(\s*['\"]?(https?:[^)'\"]+)", css.read_text()):
