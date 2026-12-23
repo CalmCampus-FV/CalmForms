@@ -76,4 +76,4 @@ http.createServer(async (req, res) => {
   candidates.push([docsDir, path.join(docsDir, p)]);
   if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
-}).listen(port, 'localhost', () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
+}).listen(port, '127.0.0.1', () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
