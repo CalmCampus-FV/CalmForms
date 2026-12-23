@@ -44,8 +44,20 @@ function serveFile(res, file, pathname) {
   fs.createReadStream(file).pipe(res); return true;
 }
 
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${port}`);
+function fail(res, status, message) {
+  if (!res.headersSent) res.writeHead(status, { 'content-type': 'text/plain' });
+  if (!res.writableEnded) res.end(message);
+}
+
+async function handle(req, res) {
+  let url, p;
+  try {
+    url = new URL(req.url, `http://localhost:${port}`);
+    p = decodeURIComponent(url.pathname); // throws URIError on malformed percent escapes such as /%FF
+  } catch {
+    req.resume();
+    return fail(res, 400, 'bad request');
+  }
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
@@ -55,9 +67,17 @@ http.createServer(async (req, res) => {
   else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { ...staticHeaders(url.pathname), 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }); return fs.createReadStream(f).pipe(res); }
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
-  let p = decodeURIComponent(url.pathname); if (p.endsWith('/')) p += 'index.html';
+  if (p.endsWith('/')) p += 'index.html';
   const candidates = p.startsWith('/admin/') ? [path.join(root, p.replace(/^\/admin\//, 'admin/'))] : [];
   candidates.push(path.join(root, 'docs', p));
   if (candidates.some((f) => serveFile(res, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
+}
+
+// A failure while handling one request must never become an unhandled rejection, which would stop the server.
+http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error('request failed:', err);
+    fail(res, 500, 'internal error');
+  });
 }).listen(port, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
