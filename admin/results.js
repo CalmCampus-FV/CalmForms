@@ -3,7 +3,7 @@
 import { db } from './store.js';
 import { config } from './config.js';
 import { h, toast, confirmBox, download, fmtDate, safe } from './ui.js';
-import { summarize, toCsv, shuffled, isQuestion, hasOptions, MIN_GROUP, TYPES } from '/forms/core.js';
+import { summarize, toCsv, csvCell, shuffled, isQuestion, hasOptions, MIN_GROUP, TYPES } from '/forms/core.js';
 
 export async function mountResults(root, form, id) {
   root.replaceChildren(h('p', { class: 'sub', text: 'Loading results…' }));
@@ -88,7 +88,7 @@ export async function mountResults(root, form, id) {
       hide ? null : table,
       !identified && followUps.length > 0 && h('details', {}, h('summary', { text: `Follow-up emails (${followUps.length}), kept apart from the answers` }),
         h('p', { class: 'hint', text: 'These carry only the week. Nothing connects them to a response.' }),
-        h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onClick: () => download(`${form.slug}-follow-ups.csv`, 'email\r\n' + shuffled(followUps).map((f) => f.contact).join('\r\n') + '\r\n', 'text/csv'), text: 'Download emails' })),
+        h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onClick: () => download(`${form.slug}-follow-ups.csv`, 'email\r\n' + shuffled(followUps).map((f) => csvCell(f.contact)).join('\r\n') + '\r\n', 'text/csv'), text: 'Download emails' })),
         h('div', { class: 'texts' }, shuffled(followUps).map((f) => h('p', {}, f.contact, ' ', h('button', { class: 'btn sm ghost danger', onClick: safe(async () => { await db.deleteFollowUp(f.id); await mountResults(root, form, id); }), text: 'Remove' })))))];
     root.replaceChildren(...kids.flat(Infinity).filter(Boolean));
     // widths are set through CSSOM (the admin CSP forbids inline style attributes)
