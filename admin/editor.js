@@ -13,10 +13,14 @@ const OPS = { eq: 'is', neq: 'is not', includes: 'includes', gt: 'is more than',
 const SHORT = { short_text: 'Text', long_text: 'Long', email: 'Email', number: 'Number', date: 'Date', single_choice: 'One', multi_choice: 'Many', dropdown: 'List', ranking: 'Rank', yes_no: 'Y/N', rating: 'Stars', scale: 'Scale', mood_slider: 'Mood', illustrated_scale: 'Faces', week_scale: 'Week', info_text: 'Info', info_image: 'Image', divider: 'Line' };
 const GROUPS = ['Text', 'Choice', 'Scale', 'CalmCampus', 'Content'];
 
-export async function mountEditor(app, id, tab, { shell }) {
+export async function mountEditor(app, id, tab, { shell, isCurrent = () => true }) {
+  // Nothing may be rendered once the navigation is superseded or the session has ended (sign-out).
+  const noop = () => Promise.resolve();
   const form = await db.getForm(id);
+  if (!isCurrent()) return noop;
   if (!form) throw new Error('Form not found.');
   let published = form.current_version ? await db.version(id, form.current_version) : null;
+  if (!isCurrent()) return noop;
   const sel = { kind: 'block', id: form.draft.pages[0]?.blocks[0]?.id || null };
   const ui = { previewStart: 'selected', wide: false, addOpen: null };
   const dead = { v: false };
