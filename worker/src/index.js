@@ -216,6 +216,25 @@ async function withPreview(html, env, slug, url) {
   } catch { return html; }
 }
 
+function buildValidatedUrl(baseUrl) {
+  try {
+    if (baseUrl.includes('/../') || /\/%2e%2e\//i.test(baseUrl)) {
+      throw new Error('Invalid path');
+    }
+    const url = new URL(baseUrl);
+    const allowedDomains = ['form.calmcampus.app', 'cc.braunf.com'];
+    if (!allowedDomains.includes(url.hostname)) {
+      throw new Error('Invalid host');
+    }
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      throw new Error('Invalid protocol');
+    }
+    return url.href;
+  } catch {
+    throw new Error('Invalid URL');
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -242,7 +261,7 @@ export default {
     if (request.method === 'GET' && /^\/(forms\/|f\/[^/]+\.(js|css)$|tokens\.css$)/.test(url.pathname)) {
       return fresh(await fetch(target ? target.toString() : request, { cf: { cacheTtl: 60, cacheEverything: true } }));
     }
-    if (!target) return stripOrigin(await fetch(request));
+    if (!target) return stripOrigin(await fetch(new Request(buildValidatedUrl(request.url), request)));
     // Only the headers a static file needs (content negotiation, conditional and range requests) go on to
     // ORIGIN: never the visitor's IP headers, user agent, cookies or referrer.
     const headers = new Headers();
