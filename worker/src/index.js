@@ -216,7 +216,7 @@ async function withPreview(html, env, slug, url) {
   } catch { return html; }
 }
 
-function buildValidatedUrl(baseUrl) {
+export function buildValidatedUrl(baseUrl) {
   try {
     if (baseUrl.includes('/../') || /\/%2e%2e\//i.test(baseUrl)) {
       throw new Error('Invalid path');
