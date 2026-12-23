@@ -26,7 +26,7 @@ crons = ["17 * * * *"]   # hourly: retention purge + re-shuffle of anonymous tab
 [observability]
 enabled = false          # no request logging: part of the anonymity promise
 
-Optional edge rate limiting (unsafe binding name is the current one for Workers Rate Limiting).
+# Optional edge rate limiting (unsafe binding name is the current one for Workers Rate Limiting).
 [[unsafe.bindings]]
 name = "RATE_LIMIT"
 type = "ratelimit"
