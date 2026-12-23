@@ -56,6 +56,11 @@ function serveFile(res, base, file, pathname) {
   fs.createReadStream(file).pipe(res); return true;
 }
 
+function fail(res, status, message) {
+  if (!res.headersSent) res.writeHead(status, { 'content-type': 'text/plain' });
+  if (!res.writableEnded) res.end(message);
+}
+
 // Refuses an oversized request before anything is buffered. The Worker applies its own, smaller limit later
 // (100 KB), but only after the body has been read here, so the cap has to be enforced at ingress.
 function tooLarge(req, res) {
@@ -64,9 +69,20 @@ function tooLarge(req, res) {
   res.end('too large', () => req.destroy());
 }
 
-http.createServer(async (req, res) => {
-  let url;
-  try { url = new URL(req.url, `http://localhost:${port}`); } catch { res.writeHead(400, { 'content-type': 'text/plain', connection: 'close' }); return res.end('bad request'); }
+async function handle(req, res) {
+  let url, p;
+  try {
+    url = new URL(req.url, `http://localhost:${port}`);
+    p = decodeURIComponent(url.pathname);
+  } catch {
+    req.resume();
+    return fail(res, 400, 'bad request');
+  }
+  // Reject malformed encodings, NUL bytes, backslashes and any dot-segment after decoding (e.g. %2e%2e%2f).
+  if (p.includes('\0') || p.includes('\\') || p.split('/').some((s) => s === '..')) {
+    req.resume();
+    return fail(res, 400, 'bad request');
+  }
   const declared = req.headers['content-length'];
   if (declared !== undefined && !(Number(declared) <= MAX_BODY)) return tooLarge(req, res);
   const chunks = []; let size = 0;
@@ -85,16 +101,18 @@ http.createServer(async (req, res) => {
   else if (/^\/f\/[a-z0-9-]+\/?$/.test(url.pathname)) { const f = path.join(root, 'docs/f/index.html'); res.writeHead(200, { ...staticHeaders(url.pathname), 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }); return fs.createReadStream(f).pipe(res); }
   if (out) { res.writeHead(out.status, Object.fromEntries(out.headers)); return res.end(Buffer.from(await out.arrayBuffer())); }
 
-  let p;
-  try { p = decodeURIComponent(url.pathname); } catch { p = null; }
-  // Reject malformed encodings, NUL bytes, backslashes and any dot-segment after decoding (e.g. %2e%2e%2f).
-  if (p === null || p.includes('\0') || p.includes('\\') || p.split('/').some((s) => s === '..')) {
-    res.writeHead(400, { 'content-type': 'text/plain' }); return res.end('bad request');
-  }
   if (p.endsWith('/')) p += 'index.html';
   const docsDir = path.join(root, 'docs'), adminDir = path.join(root, 'admin');
   const candidates = p.startsWith('/admin/') ? [[adminDir, path.join(root, p.replace(/^\/admin\//, 'admin/'))]] : [];
   candidates.push([docsDir, path.join(docsDir, p)]);
   if (candidates.some(([base, f]) => serveFile(res, base, f, url.pathname))) return;
   res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
+}
+
+// A failure while handling one request must never become an unhandled rejection, which would stop the server.
+http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error('request failed:', err);
+    fail(res, 500, 'internal error');
+  });
 }).listen(port, HOST, () => console.log(`CalmWeb dev server: http://localhost:${port}   admin: http://localhost:${port}/admin/  (sign in with any email and any password)`));
